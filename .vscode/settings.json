@@ -1,0 +1,6 @@
+{
+    "python.terminal.useEnvFile": true,
+    "git.ignoreLimitWarning": true,
+    "cmake.sourceDirectory": "C:/Users/shiva/Documents/TwinGuard_Edge/frontend/windows",
+    "java.compile.nullAnalysis.mode": "automatic"
+}

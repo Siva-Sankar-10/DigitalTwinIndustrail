@@ -1,0 +1,189 @@
+﻿{
+    "value":  [
+                  {
+                      "id":  "12ed6ac5-fb0a-4baf-8654-41ef70e91e70",
+                      "network_id":  "a403651f-fc04-4b59-b952-caa29f879422",
+                      "hostname":  null,
+                      "vendor":  null,
+                      "device_type":  "unknown",
+                      "status":  "active",
+                      "trust_state":  "untrusted",
+                      "first_seen_at":  "2026-11-10T07:36:10.863346",
+                      "last_seen_at":  "2026-11-10T07:52:06.879632",
+                      "created_at":  "2026-11-10T07:36:10.864347",
+                      "updated_at":  "2026-11-10T07:52:06.880645",
+                      "interfaces":  [
+                                         {
+                                             "id":  "3297aeb0-0e35-4f0e-808e-786c5ff590ea",
+                                             "ip_address":  "10.127.39.91",
+                                             "mac_address":  "ca:81:a0:2b:ab:0e",
+                                             "interface_name":  null,
+                                             "is_primary":  true,
+                                             "created_at":  "2026-11-10T07:36:10.865256"
+                                         }
+                                     ]
+                  },
+                  {
+                      "id":  "f79bf88a-3c5e-47bc-b938-a3986d79dccd",
+                      "network_id":  "a403651f-fc04-4b59-b952-caa29f879422",
+                      "hostname":  "prem",
+                      "vendor":  null,
+                      "device_type":  "monitoring_host",
+                      "status":  "active",
+                      "trust_state":  "untrusted",
+                      "first_seen_at":  "2026-11-10T07:35:18.504324",
+                      "last_seen_at":  "2026-11-10T07:52:02.732930",
+                      "created_at":  "2026-11-10T07:35:18.507324",
+                      "updated_at":  "2026-11-10T07:52:02.733433",
+                      "interfaces":  [
+                                         {
+                                             "id":  "03bba9a0-a954-428e-81f9-9e7294ad0006",
+                                             "ip_address":  "10.127.39.45",
+                                             "mac_address":  "58:02:05:4c:c0:c2",
+                                             "interface_name":  null,
+                                             "is_primary":  true,
+                                             "created_at":  "2026-11-10T07:35:18.509341"
+                                         }
+                                     ]
+                  },
+                  {
+                      "id":  "4df1d5c4-fb56-4d97-a3d7-283d481de119",
+                      "network_id":  "d39d02f8-c808-49e9-b060-7de727d6f7ef",
+                      "hostname":  null,
+                      "vendor":  null,
+                      "device_type":  "unknown",
+                      "status":  "active",
+                      "trust_state":  "untrusted",
+                      "first_seen_at":  "2026-11-09T09:30:56.866845",
+                      "last_seen_at":  "2026-11-09T10:14:28.849143",
+                      "created_at":  "2026-11-09T09:30:56.867821",
+                      "updated_at":  "2026-11-09T10:14:28.849143",
+                      "interfaces":  [
+                                         {
+                                             "id":  "a925d087-900f-44b5-868b-6fac3cc29497",
+                                             "ip_address":  "192.168.29.1",
+                                             "mac_address":  "8c:a3:99:a0:b6:2c",
+                                             "interface_name":  null,
+                                             "is_primary":  true,
+                                             "created_at":  "2026-11-09T09:30:56.867821"
+                                         }
+                                     ]
+                  },
+                  {
+                      "id":  "4dc6f00d-2868-4a45-a5e1-a7d2e0327e95",
+                      "network_id":  "d39d02f8-c808-49e9-b060-7de727d6f7ef",
+                      "hostname":  null,
+                      "vendor":  null,
+                      "device_type":  "unknown",
+                      "status":  "active",
+                      "trust_state":  "untrusted",
+                      "first_seen_at":  "2026-11-09T09:47:25.353728",
+                      "last_seen_at":  "2026-11-09T10:14:28.849143",
+                      "created_at":  "2026-11-09T09:47:25.354735",
+                      "updated_at":  "2026-11-09T10:14:28.849143",
+                      "interfaces":  [
+                                         {
+                                             "id":  "61e4c440-f251-422c-9e7a-d2965242a0b3",
+                                             "ip_address":  "192.168.29.17",
+                                             "mac_address":  "d2:5e:3e:86:dc:76",
+                                             "interface_name":  null,
+                                             "is_primary":  true,
+                                             "created_at":  "2026-11-09T09:47:25.354735"
+                                         }
+                                     ]
+                  },
+                  {
+                      "id":  "5d3372e3-a277-4499-95c4-754357d7a40f",
+                      "network_id":  "d39d02f8-c808-49e9-b060-7de727d6f7ef",
+                      "hostname":  null,
+                      "vendor":  null,
+                      "device_type":  "unknown",
+                      "status":  "new",
+                      "trust_state":  "untrusted",
+                      "first_seen_at":  "2026-11-09T10:14:28.849143",
+                      "last_seen_at":  "2026-11-09T10:14:28.849143",
+                      "created_at":  "2026-11-09T10:14:28.849143",
+                      "updated_at":  "2026-11-09T10:14:28.849143",
+                      "interfaces":  [
+                                         {
+                                             "id":  "64990ebd-9ec2-4a23-be55-9e2c4de67957",
+                                             "ip_address":  "192.168.29.99",
+                                             "mac_address":  "b2:b1:dd:6b:cb:72",
+                                             "interface_name":  null,
+                                             "is_primary":  true,
+                                             "created_at":  "2026-11-09T10:14:28.849143"
+                                         }
+                                     ]
+                  },
+                  {
+                      "id":  "e26a73e0-2147-414d-9351-a7cee774a69f",
+                      "network_id":  "d39d02f8-c808-49e9-b060-7de727d6f7ef",
+                      "hostname":  "prem",
+                      "vendor":  null,
+                      "device_type":  "monitoring_host",
+                      "status":  "active",
+                      "trust_state":  "untrusted",
+                      "first_seen_at":  "2026-11-09T09:30:52.720721",
+                      "last_seen_at":  "2026-11-09T10:14:24.591844",
+                      "created_at":  "2026-11-09T09:30:52.722719",
+                      "updated_at":  "2026-11-09T10:14:24.591844",
+                      "interfaces":  [
+                                         {
+                                             "id":  "d510e28a-94fa-415f-a2d9-bd61a1294e93",
+                                             "ip_address":  "192.168.29.159",
+                                             "mac_address":  "58:02:05:4c:c0:c2",
+                                             "interface_name":  null,
+                                             "is_primary":  true,
+                                             "created_at":  "2026-11-09T09:30:52.724718"
+                                         }
+                                     ]
+                  },
+                  {
+                      "id":  "756bee1a-0584-41c9-ae97-9676dc2ba2b9",
+                      "network_id":  "d39d02f8-c808-49e9-b060-7de727d6f7ef",
+                      "hostname":  null,
+                      "vendor":  null,
+                      "device_type":  "unknown",
+                      "status":  "active",
+                      "trust_state":  "untrusted",
+                      "first_seen_at":  "2026-11-09T09:30:56.868822",
+                      "last_seen_at":  "2026-11-09T09:55:26.858846",
+                      "created_at":  "2026-11-09T09:30:56.868822",
+                      "updated_at":  "2026-11-09T09:55:26.859818",
+                      "interfaces":  [
+                                         {
+                                             "id":  "7cbb06e1-845e-40be-8ca9-cd5f44260e2c",
+                                             "ip_address":  "192.168.29.30",
+                                             "mac_address":  "46:c2:3b:d9:7b:89",
+                                             "interface_name":  null,
+                                             "is_primary":  true,
+                                             "created_at":  "2026-11-09T09:30:56.869822"
+                                         }
+                                     ]
+                  },
+                  {
+                      "id":  "e6d9e311-3985-4031-8576-1b7ddef01521",
+                      "network_id":  "77c66b99-9589-4e99-a413-098bae3e7180",
+                      "hostname":  "twinguard",
+                      "vendor":  "test",
+                      "device_type":  "unknown",
+                      "status":  "new",
+                      "trust_state":  "untrusted",
+                      "first_seen_at":  "2026-11-09T09:18:51.522425",
+                      "last_seen_at":  "2026-11-09T09:18:51.522425",
+                      "created_at":  "2026-11-09T09:18:51.527942",
+                      "updated_at":  "2026-11-09T09:18:51.527942",
+                      "interfaces":  [
+                                         {
+                                             "id":  "2c542ef5-efdd-4472-a349-f03eb4d8d00a",
+                                             "ip_address":  "192.168.2.10",
+                                             "mac_address":  "02:00:00:00:00:01",
+                                             "interface_name":  null,
+                                             "is_primary":  true,
+                                             "created_at":  "2026-11-09T09:18:51.529941"
+                                         }
+                                     ]
+                  }
+              ],
+    "Count":  8
+}

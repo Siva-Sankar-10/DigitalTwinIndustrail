@@ -1,0 +1,32 @@
+﻿{
+    "value":  [
+                  {
+                      "id":  "d39d02f8-c808-49e9-b060-7de727d6f7ef",
+                      "name":  "Auto-discovered Wi-Fi",
+                      "cidr":  "192.168.29.0/24",
+                      "gateway_ip":  null,
+                      "description":  "Automatically detected from the monitoring host\u0027s local network interface.",
+                      "created_at":  "2026-11-09T09:30:52.713040",
+                      "updated_at":  "2026-11-09T09:30:52.713040"
+                  },
+                  {
+                      "id":  "a403651f-fc04-4b59-b952-caa29f879422",
+                      "name":  "Auto-discovered Wi-Fi",
+                      "cidr":  "10.127.39.0/24",
+                      "gateway_ip":  null,
+                      "description":  "Automatically detected from the monitoring host\u0027s local network interface.",
+                      "created_at":  "2026-11-10T07:35:18.485326",
+                      "updated_at":  "2026-11-10T07:35:18.485326"
+                  },
+                  {
+                      "id":  "77c66b99-9589-4e99-a413-098bae3e7180",
+                      "name":  "TWIN GUARD",
+                      "cidr":  "192.0.2.0/24",
+                      "gateway_ip":  "192.168.2.1",
+                      "description":  null,
+                      "created_at":  "2026-11-09T09:17:47.057425",
+                      "updated_at":  "2026-11-09T09:17:47.057425"
+                  }
+              ],
+    "Count":  3
+}
