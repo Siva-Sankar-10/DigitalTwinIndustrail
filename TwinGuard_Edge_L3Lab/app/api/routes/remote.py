@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.core.auth import require_admin_access
+from app.api.routes.auth import require_roles
 from app.models.endpoint import EndpointAgent
 from app.models.operations import RemoteAction
 
@@ -34,7 +34,7 @@ class RemoteActionCreate(BaseModel):
 @router.post("/actions", status_code=status.HTTP_201_CREATED)
 def create_remote_action(
     payload: RemoteActionCreate,
-    _: None = Depends(require_admin_access),
+    _: dict = Depends(require_roles("network_admin", "admin")),
     db: Session = Depends(get_db),
 ):
     agent = db.get(EndpointAgent, payload.agent_id)
@@ -56,7 +56,7 @@ def create_remote_action(
 
 @router.get("/actions")
 def list_remote_actions(
-    _: None = Depends(require_admin_access),
+    _: dict = Depends(require_roles("network_admin", "admin")),
     db: Session = Depends(get_db),
 ):
     actions = db.query(RemoteAction).order_by(RemoteAction.created_at.desc()).limit(100).all()

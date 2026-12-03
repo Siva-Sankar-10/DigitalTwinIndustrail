@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../services/auth_session.dart';
 import '../../services/device_api.dart';
 import '../../widgets/page_frame.dart';
 
@@ -21,20 +22,14 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
   final DeviceApiClient _api = DeviceApiClient();
   final TextEditingController _searchController = TextEditingController();
   List<NetworkRecord> _networks = [];
-  List<LocalNetworkCandidate> _localNetworks = [];
   List<DeviceRecord> _devices = [];
 
-  String? _selectedInterface;
   String? _selectedNetworkId;
-  String? _lastDetectedCurrentNetworkId;
-  bool _hasLoadedOnce = false;
   String _statusFilter = 'all';
 
   bool _loading = true;
-  bool _scanning = false;
+  bool _savingDevice = false;
   String? _error;
-
-  DiscoveryScanResult? _lastScan;
 
   @override
   void initState() {
@@ -47,15 +42,6 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
     _api.close();
     _searchController.dispose();
     super.dispose();
-  }
-
-  LocalNetworkCandidate? get _selectedNetwork {
-    for (final network in _localNetworks) {
-      if (network.interfaceName == _selectedInterface) {
-        return network;
-      }
-    }
-    return null;
   }
 
   NetworkRecord? get _selectedNetworkRecord {
@@ -75,46 +61,13 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
 
     try {
       final networks = await _api.listNetworks();
-      final localNetworks = await _api.listLocalNetworks();
-
-      var selected = _selectedInterface;
-      final selectionExists = localNetworks.any(
-        (item) => item.interfaceName == selected,
-      );
-      if (!selectionExists) {
-        selected = localNetworks
-            .where((item) => item.isUp)
-            .map((item) => item.interfaceName)
-            .firstOrNull;
-      }
-
-      final candidate = localNetworks
-          .where((item) => item.interfaceName == selected)
-          .firstOrNull;
-
-      NetworkRecord? currentNetwork;
-      if (candidate != null) {
-        currentNetwork = networks
-            .where((item) => item.connectedNow)
-            .where((item) => item.identityKey == candidate.identityKey)
-            .firstOrNull;
-        currentNetwork ??= networks
-            .where((item) => item.connectedNow)
-            .where((item) => item.cidr == candidate.cidr)
-            .firstOrNull;
-        currentNetwork ??= networks
-            .where((item) => item.connectedNow)
-            .firstOrNull;
-      }
-
       var selectedNetworkId = _selectedNetworkId;
-      final selectedStillExists = networks.any(
-        (item) => item.id == selectedNetworkId,
-      );
-      final connectionChanged =
-          _hasLoadedOnce && currentNetwork?.id != _lastDetectedCurrentNetworkId;
-      if (!selectedStillExists || !_hasLoadedOnce || connectionChanged) {
-        selectedNetworkId = currentNetwork?.id;
+      if (!networks.any((item) => item.id == selectedNetworkId)) {
+        selectedNetworkId = networks
+            .where((item) => item.connectedNow)
+            .map((item) => item.id)
+            .firstOrNull ??
+            networks.firstOrNull?.id;
       }
 
       final selectedRecord = networks
@@ -127,11 +80,7 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
 
       setState(() {
         _networks = networks;
-        _localNetworks = localNetworks;
-        _selectedInterface = selected;
         _selectedNetworkId = selectedNetworkId;
-        _lastDetectedCurrentNetworkId = currentNetwork?.id;
-        _hasLoadedOnce = true;
         _devices = devices;
         _loading = false;
       });
@@ -149,15 +98,8 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
     final search = _searchController.text.trim().toLowerCase();
 
     return _devices.where((device) {
-      final currentNetwork = _selectedNetworkRecord?.connectedNow ?? false;
-      final currentStatusAllowed =
-          !currentNetwork ||
-          device.status.toLowerCase() == 'active' ||
-          device.status.toLowerCase() == 'cached';
-      final statusMatches =
-          currentStatusAllowed &&
-          (_statusFilter == 'all' ||
-              device.status.toLowerCase() == _statusFilter);
+      final statusMatches = _statusFilter == 'all' ||
+          device.status.toLowerCase() == _statusFilter;
 
       final searchable = [
         device.hostname ?? '',
@@ -171,85 +113,128 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
     }).toList();
   }
 
-  Future<void> _startScan() async {
-    final candidate = _selectedNetwork;
-
-    final selectedRecord = _selectedNetworkRecord;
-    if (candidate == null ||
-        !candidate.scanEligible ||
-        (selectedRecord != null && !selectedRecord.connectedNow)) {
-      _showMessage('Connect to a network before scanning it.');
-      return;
-    }
-
-    setState(() {
-      _scanning = true;
-      _error = null;
-      _lastScan = null;
-    });
-
-    try {
-      final result = await _api.scanNetwork(
-        interfaceName: candidate.interfaceName,
-      );
-
-      if (!mounted) return;
-
-      setState(() => _lastScan = result);
-
-      await _loadData();
-
-      if (mounted) {
-        _showMessage(
-          'Scan completed: ${result.newDevices} new records, '
-          '${result.updatedDevices} updated.',
-        );
-      }
-    } catch (error) {
-      if (mounted) {
-        setState(() => _error = error.toString());
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _scanning = false);
-      }
-    }
-  }
-
   void _showMessage(String message) {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Future<void> _addDeviceManually() async {
+    final network = _selectedNetworkRecord;
+    if (network == null || network.cidr == null) {
+      _showMessage('Select a saved network with a private CIDR first.');
+      return;
+    }
+    final ipController = TextEditingController();
+    final hostnameController = TextEditingController();
+    var deviceType = 'unknown';
+    final input = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Add one device by IP'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Saved network: ${network.name} · ${network.cidr}'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: ipController,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(labelText: 'Private device IP'),
+                ),
+                TextField(
+                  controller: hostnameController,
+                  decoration: const InputDecoration(labelText: 'Name (optional)'),
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: deviceType,
+                  decoration: const InputDecoration(labelText: 'Device type'),
+                  items: const [
+                    DropdownMenuItem(value: 'router', child: Text('Router / gateway')),
+                    DropdownMenuItem(value: 'switch', child: Text('Switch')),
+                    DropdownMenuItem(value: 'server', child: Text('Server')),
+                    DropdownMenuItem(value: 'workstation', child: Text('Workstation')),
+                    DropdownMenuItem(value: 'unknown', child: Text('Other')),
+                  ],
+                  onChanged: (value) => setDialogState(() => deviceType = value ?? 'unknown'),
+                ),
+                const SizedBox(height: 10),
+                const Text('TwinGuard sends one ICMP echo to this IP only. It does not scan the subnet or read router tables.'),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, {
+                'ip': ipController.text.trim(),
+                'hostname': hostnameController.text.trim(),
+                'type': deviceType,
+              }),
+              child: const Text('Ping and add'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final ip = ipController.text.trim();
+    final hostname = hostnameController.text.trim();
+    ipController.dispose();
+    hostnameController.dispose();
+    if (input == null || ip.isEmpty) return;
+
+    setState(() {
+      _savingDevice = true;
+      _error = null;
+    });
+    try {
+      final result = await _api.addDeviceByIcmp(
+        networkId: network.id,
+        ipAddress: ip,
+        hostname: hostname.isEmpty ? null : hostname,
+        deviceType: input['type'] ?? 'unknown',
+      );
+      await _loadData();
+      if (mounted) {
+        _showMessage(result.icmpReachable
+            ? 'ICMP reply received from $ip. Device added untrusted.'
+            : 'No ICMP reply from $ip. Device saved as offline/unverified; trust it only after review.');
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _savingDevice = false);
+    }
+  }
+
+  Future<void> _changeTrust(DeviceRecord device) async {
+    final makeTrusted = device.trustState != 'trusted';
+    try {
+      final updated = await _api.setDeviceTrust(device.id, trusted: makeTrusted);
+      if (!mounted) return;
+      setState(() {
+        _devices = _devices.map((item) => item.id == updated.id ? updated : item).toList();
+      });
+      _showMessage(makeTrusted ? 'Device trusted. Management eligibility enabled.' : 'Device marked untrusted. Management eligibility removed.');
+    } catch (error) {
+      if (mounted) _showMessage('Could not update trust: $error');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final candidate = _selectedNetwork;
     final selectedRecord = _selectedNetworkRecord;
     final isHistorical = selectedRecord != null && !selectedRecord.connectedNow;
     final devices = _filteredDevices;
 
     return PageFrame(
-      title: 'Network Discovery',
-      subtitle:
-          'Automatically discover and monitor your local network. ${_networks.length} saved networks.',
+      title: 'Managed Devices',
+      subtitle: 'Add devices one at a time by private IP. No subnet discovery is run.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _NetworkSelector(
-            networks: _localNetworks,
-            selectedInterface: _selectedInterface,
-            onChanged: (value) {
-              setState(() {
-                _selectedInterface = value;
-                _selectedNetworkId = null;
-                _statusFilter = 'all';
-                _lastScan = null;
-              });
-              _loadData();
-            },
-          ),
-          SizedBox(height: 14),
           _SavedNetworkSelector(
             networks: _networks,
             selectedNetworkId: _selectedNetworkId,
@@ -257,7 +242,6 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
               setState(() {
                 _selectedNetworkId = value;
                 _statusFilter = 'all';
-                _lastScan = null;
                 _loading = true;
               });
               try {
@@ -288,29 +272,14 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
             runSpacing: 10,
             children: [
               OutlinedButton.icon(
-                onPressed: _loading || _scanning ? null : _loadData,
+                onPressed: _loading ? null : _loadData,
                 icon: Icon(Icons.refresh_rounded, size: 17),
-                label: Text('Detect Networks'),
+                label: Text('Refresh devices'),
               ),
               FilledButton.icon(
-                onPressed:
-                    _scanning ||
-                        _loading ||
-                        candidate == null ||
-                        !candidate.scanEligible ||
-                        isHistorical
-                    ? null
-                    : _startScan,
-                icon: _scanning
-                    ? SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Icon(Icons.radar_rounded, size: 18),
-                label: Text(
-                  _scanning ? 'Scanning network...' : 'Scan Selected Network',
-                ),
+                onPressed: _savingDevice || _loading ? null : _addDeviceManually,
+                icon: _savingDevice ? SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(Icons.add_link_rounded, size: 18),
+                label: Text(_savingDevice ? 'Checking one IP…' : 'Add device by IP'),
               ),
             ],
           ),
@@ -321,17 +290,9 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
               message: _error!,
               onRetry: _loadData,
             ),
-          if (candidate != null && !isHistorical) ...[
-            _InterfaceDetails(candidate: candidate),
-            SizedBox(height: 20),
-          ],
-          if (_scanning) LinearProgressIndicator(),
-          if (_lastScan != null) _ScanSummary(result: _lastScan!),
           SizedBox(height: 20),
           Text(
-            isHistorical
-                ? 'Previously Discovered Devices'
-                : 'Devices on Current Network',
+            selectedRecord == null ? 'Devices' : '${selectedRecord.name} · Devices',
             style: TextStyle(
               color: Theme.of(context).colorScheme.onSurface,
               fontSize: 18,
@@ -364,10 +325,12 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
                   : [
                       DropdownMenuItem(
                         value: 'all',
-                        child: Text('Active and cached'),
+                        child: Text('All statuses'),
                       ),
                       DropdownMenuItem(value: 'active', child: Text('Active')),
                       DropdownMenuItem(value: 'cached', child: Text('Cached')),
+                      DropdownMenuItem(value: 'offline', child: Text('Offline / no ICMP reply')),
+                      DropdownMenuItem(value: 'unknown', child: Text('Unknown')),
                     ],
               onChanged: (value) {
                 if (value != null) {
@@ -409,15 +372,18 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
             ...devices.map(
               (device) => Padding(
                 padding: EdgeInsets.only(bottom: 12),
-                child: _DeviceCard(device: device, historical: isHistorical),
+                child: _DeviceCard(
+                  device: device,
+                  historical: isHistorical,
+                  canManage: const {'admin', 'network_admin'}.contains(AuthSession.instance.user?['role']),
+                  onTrustChanged: () => _changeTrust(device),
+                ),
               ),
             ),
           ],
           SizedBox(height: 20),
           Text(
-            'Discovery method: ICMP with ARP enrichment. '
-            'Devices that block ICMP may not appear. '
-            'AI analysis is not yet enabled.',
+            'ICMP is a reachability signal only. A device can be online while blocking ICMP; routers and switches need a separate read-only SNMPv3 profile for interfaces, routes, and LLDP topology.',
             style: TextStyle(
               color: Theme.of(context).colorScheme.onSurfaceVariant,
               fontSize: 11,
@@ -520,6 +486,8 @@ class _NetworkHistoryDetails extends StatelessWidget {
   }
 }
 
+// Kept as a reusable local-interface panel for the optional discovery workflow.
+// ignore: unused_element
 class _NetworkSelector extends StatelessWidget {
   final List<LocalNetworkCandidate> networks;
   final String? selectedInterface;
@@ -662,6 +630,7 @@ class _NetworkSelector extends StatelessWidget {
   }
 }
 
+// ignore: unused_element
 class _InterfaceDetails extends StatelessWidget {
   final LocalNetworkCandidate candidate;
 
@@ -712,6 +681,7 @@ class _InterfaceDetails extends StatelessWidget {
   }
 }
 
+// ignore: unused_element
 class _ScanSummary extends StatelessWidget {
   final DiscoveryScanResult result;
 
@@ -844,7 +814,7 @@ class _EmptyInventory extends StatelessWidget {
           ),
           SizedBox(height: 6),
           Text(
-            'Select an eligible interface and scan to discover devices.',
+            'Use “Add device by IP” to check and register one device. No subnet discovery is run.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 12,
@@ -911,8 +881,10 @@ class _StatusPanel extends StatelessWidget {
 class _DeviceCard extends StatelessWidget {
   final DeviceRecord device;
   final bool historical;
+  final bool canManage;
+  final VoidCallback? onTrustChanged;
 
-  const _DeviceCard({required this.device, this.historical = false});
+  const _DeviceCard({required this.device, this.historical = false, this.canManage = false, this.onTrustChanged});
 
   Color _statusColor(BuildContext context) {
     switch (device.status.toLowerCase()) {
@@ -1014,6 +986,17 @@ class _DeviceCard extends StatelessWidget {
             label: 'Last seen',
             value: device.lastSeenAt?.toLocal().toString() ?? 'Unknown',
           ),
+          if (canManage) ...[
+            SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                onPressed: onTrustChanged,
+                icon: Icon(device.trustState == 'trusted' ? Icons.verified_user_rounded : Icons.gpp_maybe_rounded),
+                label: Text(device.trustState == 'trusted' ? 'Trusted · revoke' : 'Trust device'),
+              ),
+            ),
+          ],
         ],
       ),
     );

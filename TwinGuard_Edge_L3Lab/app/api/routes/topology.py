@@ -1,8 +1,10 @@
+import ipaddress
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, selectinload
 
 from app.db.session import get_db
-from app.models import Device, Network, NetworkInterface
+from app.models import Device, Network, NetworkInterface, ManagedNetworkDevice
 
 
 router = APIRouter(
@@ -185,34 +187,76 @@ def get_network_topology(
         })
 
         if is_monitoring_host:
-            for index, monitoring_interface in enumerate(
-                monitoring_interfaces
-            ):
-                interface_ip = normalize_identifier(
-                    monitoring_interface.ip_address
-                )
-                interface_mac = normalize_identifier(
-                    monitoring_interface.mac_address
-                )
-
+            for monitoring_interface in monitoring_interfaces:
+                interface_ip = normalize_identifier(monitoring_interface.ip_address)
+                interface_mac = normalize_identifier(monitoring_interface.mac_address)
                 device_matches = any(
-                    (
-                        interface_ip
-                        and normalize_identifier(item.ip_address)
-                        == interface_ip
-                    )
-                    or (
-                        interface_mac
-                        and normalize_identifier(item.mac_address)
-                        == interface_mac
-                    )
+                    (interface_ip and normalize_identifier(item.ip_address) == interface_ip)
+                    or (interface_mac and normalize_identifier(item.mac_address) == interface_mac)
                     for item in device.interfaces
                 )
-
                 if device_matches:
-                    matched_monitoring_interfaces.add(
-                        monitoring_interface.id
-                    )
+                    matched_monitoring_interfaces.add(monitoring_interface.id)
+
+    # Include registered Layer 3 devices and the neighbor evidence from their
+    # most recent SNMPv3 read. LLDP neighbors are labeled by evidence source and
+    # are not merged with host inventory without a verified address match.
+    try:
+        network_range = ipaddress.ip_network(network.cidr, strict=False) if network.cidr else None
+    except ValueError:
+        network_range = None
+    for managed in db.query(ManagedNetworkDevice).order_by(ManagedNetworkDevice.name.asc()).all():
+        snapshot = managed.latest_snapshot or {}
+        if network_range:
+            try:
+                if ipaddress.ip_address(managed.address) not in network_range:
+                    continue
+            except ValueError:
+                continue
+        managed_id = f"managed:{managed.id}"
+        interfaces = snapshot.get("interfaces", []) if isinstance(snapshot, dict) else []
+        routes = snapshot.get("ipv4_routes", []) if isinstance(snapshot, dict) else []
+        neighbors = snapshot.get("lldp_neighbors", []) if isinstance(snapshot, dict) else []
+        nodes.append({
+            "id": managed_id,
+            "label": managed.name,
+            "type": "managed_network_device",
+            "role": "layer3_device",
+            "status": managed.last_status,
+            "ip_address": managed.address,
+            "mac_address": None,
+            "trust_state": "managed_profile",
+            "vendor": (snapshot.get("system") or {}).get("sys_description") if isinstance(snapshot, dict) else None,
+            "interface_count": len(interfaces),
+            "route_count": len(routes),
+            "interfaces": interfaces,
+            "ipv4_routes": routes,
+            "lldp_neighbors": neighbors,
+            "last_polled_at": managed.last_polled_at.isoformat() if managed.last_polled_at else None,
+            "collection_mode": snapshot.get("collection_mode", "snmpv3") if isinstance(snapshot, dict) else "snmpv3",
+        })
+        edges.append({"source": network_node_id, "target": managed_id, "relationship": "managed_l3_membership", "evidence": "registered_profile"})
+        for index, neighbor in enumerate(neighbors if isinstance(neighbors, list) else []):
+            if not isinstance(neighbor, dict):
+                continue
+            neighbor_name = neighbor.get("system_name") or neighbor.get("chassis_id")
+            if not neighbor_name:
+                continue
+            neighbor_id = f"lldp:{managed.id}:{index}"
+            nodes.append({
+                "id": neighbor_id,
+                "label": str(neighbor_name),
+                "type": "lldp_neighbor",
+                "role": "neighbor",
+                "status": "observed",
+                "ip_address": neighbor.get("management_address"),
+                "mac_address": neighbor.get("chassis_id"),
+                "local_port": neighbor.get("local_port_description") or neighbor.get("local_port_index"),
+                "remote_port": neighbor.get("port_description") or neighbor.get("port_id"),
+                "evidence_source": neighbor.get("evidence_source", "SNMPv3 LLDP"),
+                "relationship_confidence": neighbor.get("relationship_confidence", "observed"),
+            })
+            edges.append({"source": managed_id, "target": neighbor_id, "relationship": "lldp_neighbor", "evidence": neighbor.get("evidence_source", "SNMPv3 LLDP")})
 
     for interface in monitoring_interfaces:
         if interface.id in matched_monitoring_interfaces:
@@ -239,6 +283,7 @@ def get_network_topology(
             "evidence": "inferred",
         })
 
+    topology_device_count = sum(1 for item in nodes if item.get("type") != "network")
     return {
         "network_id": network.id,
         "network_name": network.name,
@@ -246,8 +291,8 @@ def get_network_topology(
         "gateway_ip": network.gateway_ip,
         "nodes": nodes,
         "edges": edges,
-        "total_devices": total_devices,
-        "returned_devices": len(devices),
+        "total_devices": max(total_devices, topology_device_count),
+        "returned_devices": topology_device_count,
         "limit": limit,
         "truncated": total_devices > len(devices),
     }

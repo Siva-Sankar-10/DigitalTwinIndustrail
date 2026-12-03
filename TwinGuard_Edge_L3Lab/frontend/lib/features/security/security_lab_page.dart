@@ -16,6 +16,19 @@ class _SecurityLabPageState extends State<SecurityLabPage> {
   String? _error;
   bool _loading = false;
 
+  static const _owaspAreas = [
+    'Broken access control', 'Cryptographic failures', 'Injection',
+    'Insecure design', 'Security misconfiguration', 'Vulnerable components',
+    'Authentication failures', 'Software and data integrity failures',
+    'Logging and monitoring failures', 'Server-side request forgery',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _run();
+  }
+
   @override
   void dispose() {
     _api.close();
@@ -65,6 +78,18 @@ class _SecurityLabPageState extends State<SecurityLabPage> {
                 : const Icon(Icons.fact_check_rounded),
             label: Text(_loading ? 'Reviewing local code…' : 'Run local checks'),
           ),
+          const SizedBox(height: 16),
+          Text('OWASP Top 10 coverage', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 6),
+          const Text('Coverage is shown explicitly. Items marked “Not assessed” need an owned test target or a manual review; they are not clean findings.'),
+          const SizedBox(height: 8),
+          ..._owaspAreas.map((area) => ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.pending_outlined, color: Color(0xFFB54708)),
+            title: Text(area),
+            subtitle: Text(area == 'Injection' ? 'Local SQL injection / XSS source heuristics are reported below; runtime testing not assessed.' : 'Not assessed · no owned application target configured.'),
+          )),
           if (_error != null) ...[
             const SizedBox(height: 12),
             Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
@@ -110,20 +135,24 @@ class _SecurityLabPageState extends State<SecurityLabPage> {
     };
     final evidence = check['evidence'] as List<dynamic>? ?? [];
     return Card(
-      child: ExpansionTile(
-        leading: Icon(
-          status == 'configured' || status == 'no_pattern_found'
-              ? Icons.check_circle_outline_rounded
-              : Icons.info_outline_rounded,
-          color: color,
-        ),
-        title: Text(check['title']?.toString() ?? 'Security check'),
-        subtitle: Text(status.replaceAll('_', ' ').toUpperCase()),
-        children: [
-          ListTile(title: Text(check['detail']?.toString() ?? '')),
-          if (evidence.isNotEmpty)
-            ListTile(title: Text(evidence.map((value) => value.toString()).join('\n'))),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(status == 'configured' || status == 'no_pattern_found'
+                ? Icons.check_circle_outline_rounded : Icons.info_outline_rounded, color: color),
+            const SizedBox(width: 10),
+            Expanded(child: Text(check['title']?.toString() ?? 'Security check', style: Theme.of(context).textTheme.titleSmall)),
+            Text(status.replaceAll('_', ' ').toUpperCase(), style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w700)),
+          ]),
+          const SizedBox(height: 8),
+          Text(check['detail']?.toString() ?? ''),
+          if (evidence.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('Evidence / next step', style: Theme.of(context).textTheme.labelLarge),
+            ...evidence.map((value) => Padding(padding: const EdgeInsets.only(top: 4), child: Text('• $value'))),
+          ],
+        ]),
       ),
     );
   }

@@ -292,6 +292,52 @@ class DeviceApiClient {
         .toList();
   }
 
+  Future<NetworkRecord> createNetwork({
+    required String name,
+    required String cidr,
+    String? gatewayIp,
+  }) async {
+    final response = await _client
+        .post(
+          _uri('/networks'),
+          headers: _headers,
+          body: jsonEncode({
+            'name': name,
+            'cidr': cidr,
+            'gateway_ip': gatewayIp,
+          }),
+        )
+        .timeout(timeout);
+    return NetworkRecord.fromJson(_decode(response) as Map<String, dynamic>);
+  }
+
+  Future<NetworkRecord> updateNetwork(
+    String id, {
+    required String name,
+    required String cidr,
+    String? gatewayIp,
+  }) async {
+    final response = await _client
+        .patch(
+          _uri('/networks/$id'),
+          headers: _headers,
+          body: jsonEncode({
+            'name': name,
+            'cidr': cidr,
+            'gateway_ip': gatewayIp,
+          }),
+        )
+        .timeout(timeout);
+    return NetworkRecord.fromJson(_decode(response) as Map<String, dynamic>);
+  }
+
+  Future<void> deleteNetwork(String id) async {
+    final response = await _client
+        .delete(_uri('/networks/$id'), headers: _headers)
+        .timeout(timeout);
+    if (response.statusCode != 204) _decode(response);
+  }
+
   Future<List<LocalNetworkCandidate>> listLocalNetworks() async {
     final response = await _client
         .get(_uri('/discovery/local-networks'), headers: _headers)
@@ -348,6 +394,40 @@ class DeviceApiClient {
         .toList();
   }
 
+  Future<ManualDeviceResult> addDeviceByIcmp({
+    required String networkId,
+    required String ipAddress,
+    String? hostname,
+    required String deviceType,
+  }) async {
+    final response = await _client
+        .post(
+          _uri('/devices/manual'),
+          headers: _headers,
+          body: jsonEncode({
+            'network_id': networkId,
+            'ip_address': ipAddress,
+            'hostname': hostname,
+            'device_type': deviceType,
+          }),
+        )
+        .timeout(timeout);
+    return ManualDeviceResult.fromJson(
+      _decode(response) as Map<String, dynamic>,
+    );
+  }
+
+  Future<DeviceRecord> setDeviceTrust(String id, {required bool trusted}) async {
+    final response = await _client
+        .post(
+          _uri('/devices/$id/trust'),
+          headers: _headers,
+          body: jsonEncode({'trusted': trusted}),
+        )
+        .timeout(timeout);
+    return DeviceRecord.fromJson(_decode(response) as Map<String, dynamic>);
+  }
+
   Future<Map<String, dynamic>> checkMonitoringConnection() async {
     final response = await _client
         .post(_uri('/discovery/connection-check'), headers: _headers)
@@ -359,4 +439,28 @@ class DeviceApiClient {
   void close() {
     _client.close();
   }
+}
+
+class ManualDeviceResult {
+  final DeviceRecord device;
+  final bool created;
+  final bool icmpReachable;
+  final String note;
+
+  const ManualDeviceResult({
+    required this.device,
+    required this.created,
+    required this.icmpReachable,
+    required this.note,
+  });
+
+  factory ManualDeviceResult.fromJson(Map<String, dynamic> json) =>
+      ManualDeviceResult(
+        device: DeviceRecord.fromJson(
+          Map<String, dynamic>.from(json['device'] as Map),
+        ),
+        created: json['created'] as bool? ?? false,
+        icmpReachable: json['icmp_reachable'] as bool? ?? false,
+        note: json['note']?.toString() ?? '',
+      );
 }

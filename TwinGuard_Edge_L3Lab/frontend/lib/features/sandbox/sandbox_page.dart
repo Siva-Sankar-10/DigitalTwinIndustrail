@@ -117,11 +117,8 @@ class _SandboxPageState extends State<SandboxPage> {
   }
 
   Future<void> _run() async {
-    if (_networkId == null) {
-      setState(() => _error = 'Select a saved network first.');
-      return;
-    }
-    if ({
+    final offlinePreview = _networkId == null;
+    if (!offlinePreview && {
           'router_failure',
           'switch_uplink_failure',
           'host_failure',
@@ -137,6 +134,28 @@ class _SandboxPageState extends State<SandboxPage> {
       _result = null;
     });
     try {
+      if (offlinePreview) {
+        final guide = _scenarioGuides[_scenario]!;
+        if (!mounted) return;
+        setState(() {
+          _result = {
+            'simulation_only': true,
+            'real_network_modified': false,
+            'packets_sent': false,
+            'scenario': _scenario,
+            'network': {'id': 'mock-lab', 'name': 'Offline Mock Lab', 'cidr': 'synthetic only'},
+            'target_device': {'hostname': _scenarios[_scenario], 'device_type': _scenario, 'ip_address': 'not assigned'},
+            'potential_impact_count': 0,
+            'potentially_affected_devices': [],
+            'confidence': 'illustrative_only',
+            'limitations': 'No network inventory is connected. This report uses a synthetic router → switch → endpoint diagram and contains no live measurements.',
+            'scenario_details': {'title': guide.$1, 'what_happens': guide.$2, 'recommended_checks': [guide.$3]},
+            'assumptions': ['Synthetic offline preview only.', 'No packets sent and no real device selected.'],
+          };
+          _running = false;
+        });
+        return;
+      }
       final response = await _http.post(
         Uri.parse('$apiBaseUrl/sandbox/simulations'),
         headers: {'Content-Type': 'application/json'},
@@ -498,6 +517,8 @@ class _SandboxPageState extends State<SandboxPage> {
               fontSize: 11,
             ),
           ),
+          const SizedBox(height: 10),
+          _mockTopologyDiagram(),
           SizedBox(height: 8),
           _scenarioDetailsCard(
             data['scenario_details'] as Map<String, dynamic>? ?? {},
@@ -553,6 +574,19 @@ class _SandboxPageState extends State<SandboxPage> {
       ),
     );
   }
+
+  Widget _mockTopologyDiagram() => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)),
+    child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Topology used by this report', style: TextStyle(fontWeight: FontWeight.w700)),
+      SizedBox(height: 10),
+      Center(child: Text('Internet / WAN  →  Router  →  Layer 3 Switch  →  Server / Endpoint', textAlign: TextAlign.center)),
+      SizedBox(height: 6),
+      Center(child: Text('Synthetic relationship · no live topology data', style: TextStyle(fontSize: 11))),
+    ]),
+  );
 }
 
 extension _FirstOrNull<T> on Iterable<T> {

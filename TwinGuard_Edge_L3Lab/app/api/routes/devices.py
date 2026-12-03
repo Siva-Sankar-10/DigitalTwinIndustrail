@@ -1,16 +1,25 @@
+import ipaddress
+import platform
+import subprocess
+from datetime import datetime, timezone
+from uuid import uuid4
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, selectinload
 
 from app.db.session import get_db
 from app.api.routes.auth import require_roles
-from app.models import Device, DeviceObservation, Network
+from app.models import AuditEvent, Device, DeviceInterface, DeviceObservation, Network
 from app.schemas.devices import (
+    DeviceTrustUpdate,
     DeviceObservationCreate,
     DeviceObservationRead,
     DeviceRead,
     DeviceRegistrationResponse,
+    ManualDeviceCreate,
     NetworkCreate,
     NetworkRead,
+    NetworkUpdate,
 )
 from app.services.device_identity import IdentityMatchDecision
 from app.services.device_registry import register_device_observation, reconcile_device_statuses
@@ -37,6 +46,51 @@ def create_network(
     db.refresh(network)
 
     return network
+
+
+@router.patch("/networks/{network_id}", response_model=NetworkRead)
+def update_network(
+    network_id: str,
+    payload: NetworkUpdate,
+    actor: dict = Depends(require_roles("network_admin", "admin")),
+    db: Session = Depends(get_db),
+):
+    network = db.get(Network, network_id)
+    if network is None:
+        raise HTTPException(status_code=404, detail="Network not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(network, field, value)
+    db.add(AuditEvent(
+        actor=actor.get("username", "unknown"),
+        action="network_update",
+        target=network.id,
+        outcome="success",
+        details={"fields": sorted(payload.model_dump(exclude_unset=True).keys())},
+    ))
+    db.commit()
+    db.refresh(network)
+    return network
+
+
+@router.delete("/networks/{network_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_network(
+    network_id: str,
+    actor: dict = Depends(require_roles("network_admin", "admin")),
+    db: Session = Depends(get_db),
+):
+    network = db.get(Network, network_id)
+    if network is None:
+        raise HTTPException(status_code=404, detail="Network not found")
+    db.add(AuditEvent(
+        actor=actor.get("username", "unknown"),
+        action="network_delete",
+        target=network.id,
+        outcome="success",
+        details={"name": network.name},
+    ))
+    db.delete(network)
+    db.commit()
+    return None
 
 
 @router.get("/networks", response_model=list[NetworkRead])
@@ -84,15 +138,10 @@ def list_devices(
 
     if network_id:
         query = query.filter(Device.network_id == network_id)
-
     if device_status:
         query = query.filter(Device.status == device_status)
-
     if identity_state:
-        query = query.filter(
-            Device.identity_state == identity_state
-        )
-
+        query = query.filter(Device.identity_state == identity_state)
     return (
         query.order_by(Device.updated_at.desc())
         .offset(offset)
@@ -100,6 +149,96 @@ def list_devices(
         .all()
     )
 
+
+@router.post("/devices/manual", status_code=status.HTTP_201_CREATED)
+def add_device_by_icmp(
+    payload: ManualDeviceCreate,
+    actor: dict = Depends(require_roles("network_admin", "admin")),
+    db: Session = Depends(get_db),
+):
+    """Add one operator-entered private IP and make one bounded ICMP echo check."""
+    network = db.get(Network, payload.network_id)
+    if network is None:
+        raise HTTPException(status_code=404, detail="Saved network not found")
+    if not network.cidr:
+        raise HTTPException(status_code=422, detail="Set a CIDR on the saved network before adding a device")
+    try:
+        subnet = ipaddress.ip_network(network.cidr, strict=False)
+        address = ipaddress.ip_address(payload.ip_address)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="The saved network CIDR or device IP is invalid") from exc
+    if not subnet.is_private or address not in subnet:
+        raise HTTPException(status_code=422, detail="The device IP must be inside this saved private network")
+
+    arguments = ["ping", "-n", "1", "-w", "1000", str(address)] if platform.system() == "Windows" else ["ping", "-c", "1", "-W", "1", str(address)]
+    started_at = datetime.now(timezone.utc)
+    try:
+        response = subprocess.run(arguments, capture_output=True, text=True, timeout=2, check=False)
+        reachable = response.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        reachable = False
+    observed_at = datetime.now(timezone.utc)
+
+    device = (
+        db.query(Device)
+        .join(DeviceInterface)
+        .filter(Device.network_id == network.id, DeviceInterface.ip_address == str(address))
+        .first()
+    )
+    created = device is None
+    if device is None:
+        device = Device(
+            id=str(uuid4()),
+            network_id=network.id,
+            hostname=payload.hostname,
+            device_type=payload.device_type,
+            identity_state="identified" if payload.hostname else "new",
+            status="active" if reachable else "offline",
+            trust_state="untrusted",
+            first_seen_at=observed_at,
+            last_seen_at=observed_at if reachable else None,
+            last_positive_seen_at=observed_at if reachable else None,
+        )
+        db.add(device)
+        db.flush()
+        db.add(DeviceInterface(
+            id=str(uuid4()),
+            device_id=device.id,
+            ip_address=str(address),
+            interface_name="operator-entered",
+            is_primary=True,
+        ))
+    else:
+        device.hostname = payload.hostname or device.hostname
+        device.device_type = payload.device_type
+        device.status = "active" if reachable else "offline"
+        device.last_seen_at = observed_at if reachable else device.last_seen_at
+        device.last_positive_seen_at = observed_at if reachable else device.last_positive_seen_at
+
+    db.add(DeviceObservation(
+        id=str(uuid4()),
+        device_id=device.id,
+        source="manual_icmp_echo",
+        confidence=100 if reachable else 40,
+        details=("One ICMP echo request received a reply." if reachable else "One bounded ICMP echo request received no reply; this does not prove the device is offline."),
+        observed_at=observed_at,
+    ))
+    db.add(AuditEvent(
+        actor=actor.get("username", "unknown"),
+        action="manual_device_icmp_check",
+        target=str(address),
+        outcome="reachable" if reachable else "no_reply",
+        details={"network_id": network.id, "device_id": device.id, "created": created, "protocol": "ICMP echo", "duration_ms": int((observed_at - started_at).total_seconds() * 1000)},
+    ))
+    db.commit()
+    db.refresh(device)
+    return {
+        "device": DeviceRead.model_validate(device).model_dump(mode="json"),
+        "created": created,
+        "icmp_reachable": reachable,
+        "checked_at": observed_at.isoformat(),
+        "note": "ICMP reachability only; it does not identify switch ports or retrieve router configuration.",
+    }
 
 @router.post("/devices/reconcile-status")
 def reconcile_device_status(
@@ -144,6 +283,29 @@ def get_device(
         )
 
     return device
+
+
+@router.post("/devices/{device_id}/trust")
+def set_device_trust(
+    device_id: str,
+    payload: DeviceTrustUpdate,
+    actor: dict = Depends(require_roles("network_admin", "admin")),
+    db: Session = Depends(get_db),
+):
+    device = db.get(Device, device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail="Device not found")
+    device.trust_state = "trusted" if payload.trusted else "untrusted"
+    db.add(AuditEvent(
+        actor=actor.get("username", "unknown"),
+        action="device_trust_change",
+        target=device.id,
+        outcome=device.trust_state,
+        details={"device_type": device.device_type},
+    ))
+    db.commit()
+    db.refresh(device)
+    return DeviceRead.model_validate(device).model_dump(mode="json")
 
 
 @router.get(

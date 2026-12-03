@@ -16,6 +16,7 @@ class _MonitoringPageState extends State<MonitoringPage> {
   final DeviceApiClient _api = DeviceApiClient();
   Timer? _timer;
   List<LocalNetworkCandidate> _interfaces = [];
+  List<NetworkRecord> _savedNetworks = [];
   Map<String, dynamic> _connection = {};
   bool _loading = true;
   String? _error;
@@ -50,11 +51,13 @@ class _MonitoringPageState extends State<MonitoringPage> {
       final results = await Future.wait([
         _api.listLocalNetworks(),
         _api.checkMonitoringConnection(),
+        _api.listNetworks(),
       ]);
       if (!mounted) return;
       setState(() {
         _interfaces = results[0] as List<LocalNetworkCandidate>;
         _connection = results[1] as Map<String, dynamic>;
+        _savedNetworks = results[2] as List<NetworkRecord>;
         _updatedAt = DateTime.now();
         _loading = false;
         _error = null;
@@ -171,7 +174,7 @@ class _MonitoringPageState extends State<MonitoringPage> {
             ..._interfaces.map(_interfaceCard),
           SizedBox(height: 22),
           Text(
-            'Previously monitored networks',
+            'Saved networks · available from any signed-in device',
             style: TextStyle(
               color: Theme.of(context).colorScheme.onSurface,
               fontWeight: FontWeight.w700,
@@ -179,7 +182,9 @@ class _MonitoringPageState extends State<MonitoringPage> {
             ),
           ),
           SizedBox(height: 10),
-          if (tracked.isEmpty)
+          if (_savedNetworks.isNotEmpty)
+            ..._savedNetworks.map(_savedNetworkCard)
+          else if (tracked.isEmpty)
             _empty(
               'No network interface has been registered by a discovery scan yet. Open Devices and scan an eligible network first.',
             )
@@ -230,6 +235,44 @@ class _MonitoringPageState extends State<MonitoringPage> {
     status: item['connected'] == true ? 'CONNECTED' : 'DISCONNECTED',
     good: item['connected'] == true,
   );
+
+  Widget _savedNetworkCard(NetworkRecord network) => Container(
+    width: double.infinity,
+    margin: const EdgeInsets.only(bottom: 9),
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainer, borderRadius: BorderRadius.circular(12), border: Border.all(color: Theme.of(context).colorScheme.outlineVariant)),
+    child: Row(children: [
+      Icon(Icons.lan_rounded, color: network.connectedNow ? const Color(0xFF57C99A) : Theme.of(context).colorScheme.onSurfaceVariant),
+      const SizedBox(width: 10),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(network.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+        Text('${network.cidr ?? 'CIDR unavailable'} · Gateway ${network.gatewayIp ?? 'not set'}', style: Theme.of(context).textTheme.bodySmall),
+        Text(network.connectedNow ? 'Connected on this server' : 'Saved history · currently away', style: Theme.of(context).textTheme.labelSmall),
+      ])),
+      IconButton(tooltip: 'Rename saved network', onPressed: () => _editNetwork(network), icon: const Icon(Icons.edit_outlined)),
+      IconButton(tooltip: 'Remove saved network', onPressed: () => _deleteNetwork(network), icon: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error)),
+    ]),
+  );
+
+  Future<void> _editNetwork(NetworkRecord network) async {
+    final name = TextEditingController(text: network.name);
+    final cidr = TextEditingController(text: network.cidr ?? '');
+    final gateway = TextEditingController(text: network.gatewayIp ?? '');
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('Edit saved network'), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: name, decoration: const InputDecoration(labelText: 'Name')), TextField(controller: cidr, decoration: const InputDecoration(labelText: 'CIDR')), TextField(controller: gateway, decoration: const InputDecoration(labelText: 'Gateway IP'))]), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save'))]));
+    if (ok == true) {
+      try {
+        await _api.updateNetwork(network.id, name: name.text.trim(), cidr: cidr.text.trim(), gatewayIp: gateway.text.trim().isEmpty ? null : gateway.text.trim());
+        await _refresh();
+      } catch (error) { if (mounted) setState(() => _error = error.toString()); }
+    }
+    name.dispose(); cidr.dispose(); gateway.dispose();
+  }
+
+  Future<void> _deleteNetwork(NetworkRecord network) async {
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('Remove saved network?'), content: Text('This removes ${network.name} and its associated inventory history from the backend.'), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove'))]));
+    if (ok != true) return;
+    try { await _api.deleteNetwork(network.id); await _refresh(); } catch (error) { if (mounted) setState(() => _error = error.toString()); }
+  }
 
   Widget _card({
     required String title,

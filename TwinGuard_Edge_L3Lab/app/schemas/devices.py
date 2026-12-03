@@ -32,6 +32,55 @@ class NetworkCreate(BaseModel):
         return value
 
 
+class NetworkUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    cidr: str | None = Field(default=None, max_length=64)
+    gateway_ip: str | None = Field(default=None, max_length=45)
+    description: str | None = Field(default=None, max_length=500)
+
+    @field_validator("cidr")
+    @classmethod
+    def validate_update_cidr(cls, value):
+        if value is not None:
+            try:
+                ipaddress.ip_network(value, strict=False)
+            except ValueError as exc:
+                raise ValueError("Invalid network CIDR") from exc
+        return value
+
+    @field_validator("gateway_ip")
+    @classmethod
+    def validate_update_gateway(cls, value):
+        if value is not None:
+            try:
+                ipaddress.ip_address(value)
+            except ValueError as exc:
+                raise ValueError("Invalid gateway IP address") from exc
+        return value
+
+
+class ManualDeviceCreate(BaseModel):
+    network_id: str = Field(min_length=36, max_length=36)
+    ip_address: str = Field(min_length=3, max_length=45)
+    hostname: str | None = Field(default=None, max_length=255)
+    device_type: str = Field(default="unknown", min_length=1, max_length=60)
+
+    @field_validator("ip_address")
+    @classmethod
+    def validate_private_ip(cls, value):
+        try:
+            address = ipaddress.ip_address(value)
+        except ValueError as exc:
+            raise ValueError("Enter a valid literal IP address") from exc
+        if not address.is_private or address.is_multicast or address.is_unspecified:
+            raise ValueError("Manual ICMP checks are limited to private unicast addresses")
+        return str(address)
+
+
+class DeviceTrustUpdate(BaseModel):
+    trusted: bool
+
+
 class NetworkRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

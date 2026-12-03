@@ -10,8 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.core.config import Settings
-from app.core.auth import require_admin_access
-from app.api.routes.auth import require_current_user
+from app.api.routes.auth import require_roles
 from app.models.endpoint import EndpointAgent, EndpointSnapshot
 from app.models.operations import RemoteAction
 from app.schemas.endpoint import (
@@ -167,8 +166,7 @@ def receive_endpoint_telemetry(
 
 @router.get("/virtual-ports")
 def list_virtual_ports(
-    _: None = Depends(require_admin_access),
-    __: dict = Depends(require_current_user),
+    _: dict = Depends(require_roles("network_admin", "admin")),
     db: Session = Depends(get_db),
 ):
     agents = db.query(EndpointAgent).filter(EndpointAgent.status == "active").order_by(EndpointAgent.hostname.asc()).all()
@@ -251,8 +249,7 @@ def submit_remote_command_result(
 
 @router.get("/agents")
 def list_endpoint_agents(
-    _: None = Depends(require_admin_access),
-    __: dict = Depends(require_current_user),
+    _: dict = Depends(require_roles("network_admin", "admin")),
     db: Session = Depends(get_db),
 ):
     agents = db.query(EndpointAgent).order_by(EndpointAgent.hostname.asc()).all()
@@ -275,8 +272,7 @@ def list_endpoint_agents(
 @router.get("/agents/{agent_id}/snapshot")
 def get_endpoint_agent_snapshot(
     agent_id: str,
-    _: None = Depends(require_admin_access),
-    __: dict = Depends(require_current_user),
+    _: dict = Depends(require_roles("network_admin", "admin")),
     db: Session = Depends(get_db),
 ):
     agent = db.get(EndpointAgent, agent_id)

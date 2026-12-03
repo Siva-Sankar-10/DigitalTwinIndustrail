@@ -113,6 +113,26 @@ class _AuthGateState extends State<AuthGate> {
     }
   }
 
+  Future<void> _changeServerAddress() async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Backend connection'),
+        content: TextField(
+          controller: _serverUrl,
+          keyboardType: TextInputType.url,
+          autocorrect: false,
+          decoration: const InputDecoration(labelText: 'Backend URL', hintText: 'http://192.168.1.20:8765'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Save and connect')),
+        ],
+      ),
+    );
+    if (result == true && mounted) await _connectServer();
+  }
+
   void _signOut() {
     AuthSession.instance.signOut();
     setState(() {
@@ -293,37 +313,16 @@ class _AuthGateState extends State<AuthGate> {
           style: TextStyle(color: Color(0xFF637287), fontSize: 14),
         ),
         const SizedBox(height: 30),
-        const _FieldLabel('Backend server'),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _serverUrl,
-          keyboardType: TextInputType.url,
-          textInputAction: TextInputAction.done,
-          autocorrect: false,
-          style: const TextStyle(color: Color(0xFF172334)),
-          decoration: _authInputDecoration(
-            hint: 'http://192.168.1.20:8765',
-            icon: Icons.dns_outlined,
-          ),
-        ),
-        const SizedBox(height: 7),
-        const Text(
-          'Use the lab computer’s private Wi-Fi address. Android emulator users can keep the default.',
-          style: TextStyle(color: Color(0xFF718096), fontSize: 12),
-        ),
-        const SizedBox(height: 10),
         Align(
           alignment: Alignment.centerLeft,
-          child: OutlinedButton.icon(
-            onPressed: _connecting ? null : _connectServer,
-            icon: _connecting
-                ? const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.link_rounded, size: 18),
-            label: Text(_connecting ? 'Connecting…' : 'Connect to backend'),
-          ),
+          child: Wrap(spacing: 8, children: [
+            OutlinedButton.icon(
+              onPressed: _connecting ? null : _connectServer,
+              icon: _connecting ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.link_rounded, size: 18),
+              label: Text(_connecting ? 'Connecting…' : 'Connect to backend'),
+            ),
+            TextButton(onPressed: _connecting ? null : _changeServerAddress, child: const Text('Change server')),
+          ]),
         ),
         const SizedBox(height: 20),
         const _FieldLabel('Username'),

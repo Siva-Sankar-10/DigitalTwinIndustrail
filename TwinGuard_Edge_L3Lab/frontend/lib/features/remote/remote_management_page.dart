@@ -16,7 +16,6 @@ class RemoteManagementPage extends StatefulWidget {
 
 class _RemoteManagementPageState extends State<RemoteManagementPage> {
   final http.Client _http = SessionHttpClient();
-  final _keyController = TextEditingController();
   List<dynamic> _agents = [];
   List<dynamic> _actions = [];
   String? _agentId;
@@ -43,7 +42,6 @@ class _RemoteManagementPageState extends State<RemoteManagementPage> {
   @override
   void dispose() {
     _http.close();
-    _keyController.dispose();
     super.dispose();
   }
 
@@ -51,12 +49,8 @@ class _RemoteManagementPageState extends State<RemoteManagementPage> {
     String path, {
     String method = 'GET',
     Map<String, dynamic>? body,
-    bool admin = false,
   }) async {
     final headers = <String, String>{'Content-Type': 'application/json'};
-    if (admin && _keyController.text.trim().isNotEmpty) {
-      headers['X-Admin-Key'] = _keyController.text.trim();
-    }
     final uri = Uri.parse('$apiBaseUrl$path');
     final response = method == 'POST'
         ? await _http.post(uri, headers: headers, body: jsonEncode(body ?? {}))
@@ -75,7 +69,7 @@ class _RemoteManagementPageState extends State<RemoteManagementPage> {
   Future<void> _loadAgents() async {
     try {
       final agents =
-          await _request('/endpoint/agents', admin: true) as List<dynamic>;
+          await _request('/endpoint/agents') as List<dynamic>;
       if (!mounted) return;
       setState(() {
         _agents = agents;
@@ -95,7 +89,7 @@ class _RemoteManagementPageState extends State<RemoteManagementPage> {
   Future<void> _loadActions() async {
     try {
       final actions =
-          await _request('/remote/actions', admin: true) as List<dynamic>;
+          await _request('/remote/actions') as List<dynamic>;
       if (mounted) {
         setState(() {
           _actions = actions;
@@ -124,7 +118,6 @@ class _RemoteManagementPageState extends State<RemoteManagementPage> {
       final result = await _request(
         '/remote/actions',
         method: 'POST',
-        admin: true,
         body: {'agent_id': _agentId, 'action_type': _actionType},
       );
       await _loadActions();
@@ -154,29 +147,6 @@ class _RemoteManagementPageState extends State<RemoteManagementPage> {
       children: [
         _securityNotice(),
         SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _keyController,
-                obscureText: true,
-                onSubmitted: (_) => _loadAgents(),
-                decoration: _inputDecoration(
-                  'Administrator API key (optional local fallback)',
-                  Icons.key_rounded,
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: 'What is the administrator API key?',
-              onPressed: _showAdminKeyHelp,
-              icon: Icon(
-                Icons.help_outline_rounded,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-            ),
-          ],
-        ),
         Align(
           alignment: Alignment.centerRight,
           child: TextButton.icon(
@@ -186,14 +156,6 @@ class _RemoteManagementPageState extends State<RemoteManagementPage> {
           ),
         ),
         SizedBox(height: 6),
-        Text(
-          'When opened through your private Tailscale Serve URL, the allowlisted Tailscale identity authenticates this page. Leave this field empty in that mode.',
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-            fontSize: 11,
-            height: 1.4,
-          ),
-        ),
         SizedBox(height: 12),
         if (_loading)
           Center(child: CircularProgressIndicator())
@@ -285,7 +247,7 @@ class _RemoteManagementPageState extends State<RemoteManagementPage> {
       border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
     ),
     child: Text(
-      'Security boundary: remote operations are limited to inventory refresh, network diagnostics, service listing and listening-port listing. No arbitrary command execution, remote shell, file modification or service restart is exposed. Configure TWINGUARD_ADMIN_API_KEY on the backend. The key is held only in this page state and is not saved.',
+      'Security boundary: remote operations require your signed-in network administrator account and are limited to inventory refresh, network diagnostics, service listing and listening-port listing. No arbitrary command execution, remote shell, file modification or service restart is exposed.',
       style: TextStyle(
         color: Theme.of(context).colorScheme.onSurfaceVariant,
         fontSize: 12,
@@ -334,24 +296,6 @@ class _RemoteManagementPageState extends State<RemoteManagementPage> {
       ),
     ),
   );
-  void _showAdminKeyHelp() {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Administrator API key'),
-        content: const Text(
-          'This is a backend secret accepted by administrator-only API routes. It authorizes operations such as listing enrolled agents, reading endpoint snapshots and queueing allowlisted diagnostic actions. In your current Tailscale configuration, the global identity middleware still requires an allowlisted Tailscale login first; this key does not bypass that gate. When using your private Tailscale Serve URL, leave this field empty.\n\nThe key is configured on the backend as TWINGUARD_ADMIN_API_KEY and sent in the X-Admin-Key header when used. Do not put it in source code, GitHub, screenshots or a public/mobile build. Use this field only for trusted local development when the middleware permits it. Rotate it if exposed.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-  }
-
   void _showActionDetails(Map<String, dynamic> item) {
     final result = item['result'];
     final payload = item['payload'];

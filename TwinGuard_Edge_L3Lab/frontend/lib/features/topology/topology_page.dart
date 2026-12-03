@@ -273,23 +273,10 @@ class _TopologyPageState extends State<TopologyPage> {
   Widget _buildTopologyContent() {
     final topology = _topology!;
 
-    // Only show devices that the backend currently marks as active.
-    // The network node remains visible even when no active devices exist.
-    final activeDevices = topology.nodes
-        .where(
-          (node) =>
-              node.type != 'network' &&
-              node.status.trim().toLowerCase() == 'active',
-        )
-        .toList();
-
-    final visibleNodes = topology.nodes
-        .where(
-          (node) =>
-              node.type == 'network' ||
-              node.status.trim().toLowerCase() == 'active',
-        )
-        .toList();
+    // Include active, cached, offline, and unverified nodes so the topology
+    // remains useful as a last-known inventory.
+    final allDevices = topology.nodes.where((node) => node.type != 'network').toList();
+    final visibleNodes = topology.nodes;
 
     final visibleNodeIds = visibleNodes.map((node) => node.id).toSet();
 
@@ -304,11 +291,11 @@ class _TopologyPageState extends State<TopologyPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildSummary(activeDevices.length, visibleEdges.length),
+        _buildSummary(allDevices.length, visibleEdges.length),
         SizedBox(height: 18),
         _buildGraph(visibleNodes, visibleEdges, topology.cidr),
         SizedBox(height: 22),
-        _buildDeviceList(activeDevices),
+        _buildDeviceList(allDevices),
         if (topology.truncated) ...[
           SizedBox(height: 12),
           Text(
@@ -576,6 +563,12 @@ class _TopologyPageState extends State<TopologyPage> {
                       fontSize: 11,
                     ),
                   ),
+                ],
+                if (node.interfaceCount != null || node.routeCount != null) ...[
+                  SizedBox(height: 3),
+                  Text('Interfaces ${node.interfaceCount ?? 0} · IPv4 routes ${node.routeCount ?? 0} · LLDP neighbors ${node.lldpNeighbors.length}', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 11)),
+                  if (node.lastPolledAt != null)
+                    Text('SNMP read ${node.lastPolledAt!.toLocal()}', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 10)),
                 ],
               ],
             ),

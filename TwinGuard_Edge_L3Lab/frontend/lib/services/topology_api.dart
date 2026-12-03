@@ -16,6 +16,12 @@ class TopologyNode {
   final String? macAddress;
   final String? vendor;
   final String? cidr;
+  final int? interfaceCount;
+  final int? routeCount;
+  final List<dynamic> interfaces;
+  final List<dynamic> routes;
+  final List<dynamic> lldpNeighbors;
+  final DateTime? lastPolledAt;
 
   const TopologyNode({
     required this.id,
@@ -28,6 +34,12 @@ class TopologyNode {
     this.macAddress,
     this.vendor,
     this.cidr,
+    this.interfaceCount,
+    this.routeCount,
+    this.interfaces = const [],
+    this.routes = const [],
+    this.lldpNeighbors = const [],
+    this.lastPolledAt,
   });
 
   factory TopologyNode.fromJson(Map<String, dynamic> json) {
@@ -42,6 +54,12 @@ class TopologyNode {
       macAddress: json['mac_address']?.toString(),
       vendor: json['vendor']?.toString(),
       cidr: json['cidr']?.toString(),
+      interfaceCount: json['interface_count'] as int?,
+      routeCount: json['route_count'] as int?,
+      interfaces: json['interfaces'] as List<dynamic>? ?? const [],
+      routes: json['ipv4_routes'] as List<dynamic>? ?? const [],
+      lldpNeighbors: json['lldp_neighbors'] as List<dynamic>? ?? const [],
+      lastPolledAt: json['last_polled_at'] == null ? null : DateTime.tryParse(json['last_polled_at'].toString()),
     );
   }
 }

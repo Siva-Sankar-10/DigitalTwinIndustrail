@@ -12,26 +12,27 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('phone sign-in exposes backend and account fields', (
+  testWidgets('phone sign-in keeps backend URL behind connection controls', (
     tester,
   ) async {
     await openPhoneApp(tester);
 
     expect(find.text('Welcome back'), findsOneWidget);
-    expect(find.text('Backend server'), findsOneWidget);
     expect(find.text('Connect to backend'), findsOneWidget);
+    expect(find.text('Change server'), findsOneWidget);
+    expect(find.text('Backend URL'), findsNothing);
     expect(find.text('Username'), findsOneWidget);
     expect(find.text('Password'), findsOneWidget);
     expect(find.text('Sign in securely'), findsOneWidget);
   });
 
-  testWidgets('invalid backend address shows a useful error', (tester) async {
+  testWidgets('server URL is only shown when changing backend', (tester) async {
     await openPhoneApp(tester);
 
-    await tester.enterText(find.byType(TextField).first, 'not a server URL');
-    await tester.tap(find.text('Connect to backend'));
+    await tester.tap(find.text('Change server'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Enter a server address'), findsOneWidget);
+    expect(find.text('Backend URL'), findsOneWidget);
+    expect(find.text('Save and connect'), findsOneWidget);
   });
 }
