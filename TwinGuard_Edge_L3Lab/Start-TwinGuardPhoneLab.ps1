@@ -6,12 +6,28 @@ function Test-PrivateIPv4([string]$address) {
     return $address -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)'
 }
 
-$defaultRoute = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' |
-    Sort-Object RouteMetric, InterfaceMetric |
-    Select-Object -First 1
-$labAddress = Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $defaultRoute.InterfaceIndex |
-    Where-Object { $_.IPAddress -ne '127.0.0.1' -and $_.AddressState -eq 'Preferred' } |
-    Select-Object -First 1 -ExpandProperty IPAddress
+$networkCandidates = foreach ($network in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+    if ($network.OperationalStatus -ne 'Up' -or $network.NetworkInterfaceType -eq 'Loopback') {
+        continue
+    }
+    $properties = $network.GetIPProperties()
+    $hasDefaultGateway = @($properties.GatewayAddresses | Where-Object {
+        $_.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork -and
+        $_.Address.ToString() -ne '0.0.0.0'
+    }).Count -gt 0
+    if (-not $hasDefaultGateway) { continue }
+
+    foreach ($unicast in $properties.UnicastAddresses) {
+        $candidate = $unicast.Address.ToString()
+        if (Test-PrivateIPv4 $candidate) {
+            $priority = if ($network.NetworkInterfaceType -eq 'Wireless80211') { 0 } else { 1 }
+            [PSCustomObject]@{ Address = $candidate; Priority = $priority }
+        }
+    }
+}
+$labAddress = $networkCandidates |
+    Sort-Object Priority |
+    Select-Object -First 1 -ExpandProperty Address
 
 if (-not $labAddress -or -not (Test-PrivateIPv4 $labAddress)) {
     throw 'No private IPv4 address was found on the default network route. Connect the host to the lab Wi-Fi and try again.'
@@ -27,25 +43,31 @@ try {
     # Start the backend below when it is not already reachable on the LAN IP.
 }
 
-$pythonPath = @(
-    (Join-Path $projectRoot '.venv\Scripts\python.exe'),
-    (Join-Path $projectRoot 'venv\Scripts\python.exe'),
-    (Join-Path $projectRoot 'backend\venv\Scripts\python.exe')
-) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-
-if (-not $pythonPath) {
-    $pythonCommand = Get-Command python -ErrorAction SilentlyContinue
-    if (-not $pythonCommand) {
-        throw 'Python was not found. Install Python 3.11 or newer, then install requirements.txt once.'
-    }
-    $pythonPath = $pythonCommand.Source
-}
+$pythonPath = Join-Path $projectRoot '.venv\Scripts\python.exe'
+$uvCommand = Get-Command uv -ErrorAction SilentlyContinue
+$systemPython = Get-Command python -ErrorAction SilentlyContinue
 
 Push-Location $projectRoot
 try {
-    & $pythonPath -c 'import uvicorn, app.main' 2>$null
+    if (-not (Test-Path -LiteralPath $pythonPath)) {
+        if ($uvCommand) {
+            & $uvCommand.Source --cache-dir (Join-Path $projectRoot '.uv-cache') venv .venv --python 3.12
+        } elseif ($systemPython) {
+            & $systemPython.Source -m venv .venv
+        } else {
+            throw 'Python 3.12 or uv is required for the first start.'
+        }
+        if ($LASTEXITCODE -ne 0) { throw 'Could not create the backend virtual environment.' }
+    }
+
+    & $pythonPath -c 'import uvicorn, pydantic_settings' 2>$null
     if ($LASTEXITCODE -ne 0) {
-        throw 'Backend dependencies are missing. Run: python -m pip install -r requirements.txt'
+        if ($uvCommand) {
+            & $uvCommand.Source --cache-dir (Join-Path $projectRoot '.uv-cache') pip install --python $pythonPath -r requirements.txt
+        } else {
+            & $pythonPath -m pip install -r requirements.txt
+        }
+        if ($LASTEXITCODE -ne 0) { throw 'Backend dependency setup failed. Check internet access or the package cache, then run this launcher again.' }
     }
 } finally {
     Pop-Location
