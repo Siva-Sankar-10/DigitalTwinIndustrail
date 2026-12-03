@@ -95,7 +95,9 @@ class _AppShellState extends State<AppShell> {
       _hasFindingBaseline = true;
       if (newFindings.isNotEmpty) {
         _pendingThreatAlerts.addAll(newFindings);
-        WidgetsBinding.instance.addPostFrameCallback((_) => _showThreatAlerts());
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _showThreatAlerts(),
+        );
       }
     } catch (_) {
       // Existing API screens report backend errors; an alert poll failure is
@@ -118,14 +120,18 @@ class _AppShellState extends State<AppShell> {
             ),
           );
         final highestSeverity = sorted.first.severity.toUpperCase();
+        final pageContext = context;
+        if (!pageContext.mounted) break;
+        final navigator = Navigator.of(pageContext);
+        final primaryColor = Theme.of(pageContext).colorScheme.primary;
         final color = switch (highestSeverity.toLowerCase()) {
           'critical' => const Color(0xFFB42318),
           'high' => const Color(0xFFB54708),
           'medium' => const Color(0xFF9A6700),
-          _ => Theme.of(context).colorScheme.primary,
+          _ => primaryColor,
         };
         final openFindings = await showDialog<bool>(
-          context: context,
+          context: pageContext,
           builder: (dialogContext) => AlertDialog(
             icon: Icon(Icons.gpp_maybe_rounded, color: color, size: 32),
             title: Text('$highestSeverity threat level detected'),
@@ -140,14 +146,16 @@ class _AppShellState extends State<AppShell> {
                       '${findings.length} new security finding${findings.length == 1 ? '' : 's'} need review.',
                     ),
                     const SizedBox(height: 12),
-                    ...sorted.take(4).map(
-                      (finding) => Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          '${finding.severity.toUpperCase()} · ${finding.hostname}\n${finding.title}',
+                    ...sorted
+                        .take(4)
+                        .map(
+                          (finding) => Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              '${finding.severity.toUpperCase()} · ${finding.hostname}\n${finding.title}',
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
                     if (sorted.length > 4)
                       Text('And ${sorted.length - 4} more findings.'),
                     const SizedBox(height: 8),
@@ -171,7 +179,7 @@ class _AppShellState extends State<AppShell> {
           ),
         );
         if (openFindings == true && mounted) {
-          await Navigator.of(context).push<void>(
+          await navigator.push<void>(
             MaterialPageRoute<void>(builder: (_) => const SecurityPage()),
           );
         }
@@ -179,7 +187,9 @@ class _AppShellState extends State<AppShell> {
     } finally {
       _showingThreatDialog = false;
       if (mounted && _pendingThreatAlerts.isNotEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _showThreatAlerts());
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _showThreatAlerts(),
+        );
       }
     }
   }
@@ -294,7 +304,10 @@ class _AppShellState extends State<AppShell> {
                   Expanded(
                     child: Column(
                       children: [
-                        _SessionBar(user: widget.sessionUser, onLogout: widget.onLogout),
+                        _SessionBar(
+                          user: widget.sessionUser,
+                          onLogout: widget.onLogout,
+                        ),
                         Expanded(child: page),
                       ],
                     ),
@@ -309,7 +322,10 @@ class _AppShellState extends State<AppShell> {
           body: SafeArea(
             child: Column(
               children: [
-                _SessionBar(user: widget.sessionUser, onLogout: widget.onLogout),
+                _SessionBar(
+                  user: widget.sessionUser,
+                  onLogout: widget.onLogout,
+                ),
                 Expanded(child: page),
               ],
             ),
@@ -348,12 +364,20 @@ class _SessionBar extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainer,
-        border: Border(bottom: BorderSide(color: Theme.of(context).colorScheme.outlineVariant)),
+        border: Border(
+          bottom: BorderSide(
+            color: Theme.of(context).colorScheme.outlineVariant,
+          ),
+        ),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          Icon(Icons.verified_user_outlined, size: 15, color: Theme.of(context).colorScheme.primary),
+          Icon(
+            Icons.verified_user_outlined,
+            size: 15,
+            color: Theme.of(context).colorScheme.primary,
+          ),
           const SizedBox(width: 6),
           Text(
             '${user['username'] ?? 'User'} · ${user['role'] ?? 'viewer'}',
@@ -487,11 +511,17 @@ class _MoreMenu extends StatelessWidget {
     final canManage = role == 'network_admin' || role == 'admin';
     final canInvestigate = canManage || role == 'analyst';
     return _items.where((item) {
-      if ({'l3-devices', 'endpoint-security', 'virtual-ports', 'remote'}
-          .contains(item.id)) {
+      if ({
+        'l3-devices',
+        'endpoint-security',
+        'virtual-ports',
+        'remote',
+      }.contains(item.id)) {
         return canManage;
       }
-      if (item.id == 'sandbox' || item.id == 'security-lab') return canInvestigate;
+      if (item.id == 'sandbox' || item.id == 'security-lab') {
+        return canInvestigate;
+      }
       return true;
     }).toList();
   }
