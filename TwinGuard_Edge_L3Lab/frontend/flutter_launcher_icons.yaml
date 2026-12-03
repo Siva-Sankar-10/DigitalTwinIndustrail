@@ -1,0 +1,6 @@
+﻿flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/branding/twinguard_logo.png"
+  adaptive_icon_background: "#071426"
+  adaptive_icon_foreground: "assets/branding/twinguard_logo.png"
