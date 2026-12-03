@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 
 import 'app/auth_gate.dart';
 import 'app/app_theme.dart';
+import 'services/api_server_config.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await ApiServerConfig.initialize();
   runApp(const TwinGuardApp());
 }
 

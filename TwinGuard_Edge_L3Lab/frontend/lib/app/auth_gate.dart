@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../services/auth_session.dart';
+import '../services/api_server_config.dart';
 import 'app_shell.dart';
 
 class AuthGate extends StatefulWidget {
@@ -20,14 +22,18 @@ class AuthGate extends StatefulWidget {
 class _AuthGateState extends State<AuthGate> {
   final _username = TextEditingController();
   final _password = TextEditingController();
+  final _serverUrl = TextEditingController();
   bool _checking = true;
   bool _busy = false;
+  bool _connecting = false;
   bool _passwordVisible = false;
   String? _error;
+  String? _connectionNotice;
 
   @override
   void initState() {
     super.initState();
+    _serverUrl.text = ApiServerConfig.baseUrl;
     AuthSession.instance.changes.addListener(_sessionChanged);
     _checkSession();
   }
@@ -41,6 +47,7 @@ class _AuthGateState extends State<AuthGate> {
     AuthSession.instance.changes.removeListener(_sessionChanged);
     _username.dispose();
     _password.dispose();
+    _serverUrl.dispose();
     super.dispose();
   }
 
@@ -68,6 +75,40 @@ class _AuthGateState extends State<AuthGate> {
       setState(() {
         _error = error.toString();
         _busy = false;
+      });
+    }
+  }
+
+  Future<void> _connectServer() async {
+    setState(() {
+      _connecting = true;
+      _error = null;
+      _connectionNotice = null;
+    });
+    try {
+      final normalized = ApiServerConfig.normalize(_serverUrl.text);
+      final response = await http
+          .get(Uri.parse('$normalized/auth/status'))
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception(
+          'The backend responded with HTTP ${response.statusCode}.',
+        );
+      }
+      await ApiServerConfig.save(normalized);
+      await AuthSession.instance.loadCurrentUser();
+      if (!mounted) return;
+      setState(() {
+        _connecting = false;
+        _connectionNotice = 'Backend connected. Sign in with your lab account.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _connecting = false;
+        _error =
+            'Could not connect to the backend. Confirm the server address, '
+            'same Wi-Fi network, and that the lab launcher is running. $error';
       });
     }
   }
@@ -130,8 +171,14 @@ class _AuthGateState extends State<AuthGate> {
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Expanded(flex: 5, child: _brandPanel(compact: false)),
-                                Expanded(flex: 6, child: _signInPanel(compact: false)),
+                                Expanded(
+                                  flex: 5,
+                                  child: _brandPanel(compact: false),
+                                ),
+                                Expanded(
+                                  flex: 6,
+                                  child: _signInPanel(compact: false),
+                                ),
                               ],
                             ),
                           )
@@ -173,7 +220,11 @@ class _AuthGateState extends State<AuthGate> {
             borderRadius: BorderRadius.circular(17),
             border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
           ),
-          child: const Icon(Icons.shield_rounded, color: Colors.white, size: 30),
+          child: const Icon(
+            Icons.shield_rounded,
+            color: Colors.white,
+            size: 30,
+          ),
         ),
         const SizedBox(height: 24),
         const Text(
@@ -211,7 +262,10 @@ class _AuthGateState extends State<AuthGate> {
           runSpacing: 8,
           children: const [
             _AccessPill(icon: Icons.hub_outlined, label: 'Network visibility'),
-            _AccessPill(icon: Icons.lock_outline_rounded, label: 'Role protected'),
+            _AccessPill(
+              icon: Icons.lock_outline_rounded,
+              label: 'Role protected',
+            ),
           ],
         ),
       ],
@@ -239,11 +293,44 @@ class _AuthGateState extends State<AuthGate> {
           style: TextStyle(color: Color(0xFF637287), fontSize: 14),
         ),
         const SizedBox(height: 30),
+        const _FieldLabel('Backend server'),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _serverUrl,
+          keyboardType: TextInputType.url,
+          textInputAction: TextInputAction.done,
+          autocorrect: false,
+          style: const TextStyle(color: Color(0xFF172334)),
+          decoration: _authInputDecoration(
+            hint: 'http://192.168.1.20:8765',
+            icon: Icons.dns_outlined,
+          ),
+        ),
+        const SizedBox(height: 7),
+        const Text(
+          'Use the lab computer’s private Wi-Fi address. Android emulator users can keep the default.',
+          style: TextStyle(color: Color(0xFF718096), fontSize: 12),
+        ),
+        const SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: _connecting ? null : _connectServer,
+            icon: _connecting
+                ? const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.link_rounded, size: 18),
+            label: Text(_connecting ? 'Connecting…' : 'Connect to backend'),
+          ),
+        ),
+        const SizedBox(height: 20),
         const _FieldLabel('Username'),
         const SizedBox(height: 8),
         TextField(
           controller: _username,
-          autofocus: true,
+          autofocus: false,
           textInputAction: TextInputAction.next,
           style: const TextStyle(color: Color(0xFF172334)),
           decoration: _authInputDecoration(
@@ -264,7 +351,8 @@ class _AuthGateState extends State<AuthGate> {
             icon: Icons.lock_outline_rounded,
             suffix: IconButton(
               tooltip: _passwordVisible ? 'Hide password' : 'Show password',
-              onPressed: () => setState(() => _passwordVisible = !_passwordVisible),
+              onPressed: () =>
+                  setState(() => _passwordVisible = !_passwordVisible),
               icon: Icon(
                 _passwordVisible
                     ? Icons.visibility_off_outlined
@@ -290,6 +378,13 @@ class _AuthGateState extends State<AuthGate> {
             ),
           ),
         ],
+        if (_connectionNotice != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            _connectionNotice!,
+            style: const TextStyle(color: Color(0xFF087F6B), fontSize: 13),
+          ),
+        ],
         const SizedBox(height: 24),
         SizedBox(
           height: 50,
@@ -301,7 +396,10 @@ class _AuthGateState extends State<AuthGate> {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(13),
               ),
-              textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+              textStyle: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
+              ),
             ),
             child: _busy
                 ? const SizedBox.square(
@@ -325,7 +423,11 @@ class _AuthGateState extends State<AuthGate> {
         const Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.verified_user_outlined, size: 15, color: Color(0xFF087F6B)),
+            Icon(
+              Icons.verified_user_outlined,
+              size: 15,
+              color: Color(0xFF087F6B),
+            ),
             SizedBox(width: 7),
             Flexible(
               child: Text(

@@ -4,23 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'auth_session.dart';
-
-const String _configuredApiBaseUrl = String.fromEnvironment(
-  'TWINGUARD_API_BASE_URL',
-  defaultValue: '',
-);
+import 'api_server_config.dart';
 
 String get apiBaseUrl {
-  if (_configuredApiBaseUrl.isNotEmpty) return _configuredApiBaseUrl;
-  if (kIsWeb) {
-    final uri = Uri.base;
-    final isLocalFlutterDevServer =
-        (uri.host == 'localhost' || uri.host == '127.0.0.1') &&
-        uri.port != 8765;
-    if (isLocalFlutterDevServer) return 'http://127.0.0.1:8765/api/v1';
-    return '${uri.origin}/api/v1';
-  }
-  return 'http://127.0.0.1:8765/api/v1';
+  return ApiServerConfig.baseUrl;
 }
 
 class DeviceApiException implements Exception {

@@ -34,15 +34,22 @@ Use a unique password of at least 12 characters. Add users with roles `viewer`,
 `analyst`, `network_admin`, or `admin` by running the same command with the
 chosen username and role.
 
-Start the backend on loopback:
+For a phone on the same private Wi-Fi, set `HOST=0.0.0.0` in the lab host's
+`.env` and start the backend with the phone-lab launcher. Keep the Windows
+firewall scoped to the private network profile and TCP port 8765. Do not expose
+this development backend to the public internet. On the phone, install the APK
+and enter the lab computer's private IPv4 address (for example,
+`http://192.168.1.20:8765`) in the Backend server field on the sign-in page.
+The Android emulator can use its default `10.0.2.2` address.
+
+For host-only development, the backend can still run on loopback:
 
 ```powershell
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8765
 ```
 
 The local Flutter development build should use
-`http://127.0.0.1:8765/api/v1`. Do not expose this development server directly
-to a public or untrusted network.
+`http://127.0.0.1:8765/api/v1`.
 
 ## 3. Add SNMPv3 devices
 
