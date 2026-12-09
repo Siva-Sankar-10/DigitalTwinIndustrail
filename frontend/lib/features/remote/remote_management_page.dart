@@ -82,11 +82,12 @@ class _RemoteManagementPageState extends State<RemoteManagementPage> {
         _loading = false;
       });
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _error = error.toString();
           _loading = false;
         });
+      }
     }
   }
 
@@ -94,11 +95,12 @@ class _RemoteManagementPageState extends State<RemoteManagementPage> {
     try {
       final actions =
           await _request('/remote/actions', admin: true) as List<dynamic>;
-      if (mounted)
+      if (mounted) {
         setState(() {
           _actions = actions;
           _error = null;
         });
+      }
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
     }
@@ -132,11 +134,12 @@ class _RemoteManagementPageState extends State<RemoteManagementPage> {
         _sending = false;
       });
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _error = error.toString();
           _sending = false;
         });
+      }
     }
   }
 

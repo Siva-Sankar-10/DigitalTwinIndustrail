@@ -62,11 +62,12 @@ class _NetworkMonitoringPageState extends State<NetworkMonitoringPage> {
   }
 
   Future<void> _loadInventory() async {
-    if (mounted)
+    if (mounted) {
       setState(() {
         _loading = true;
         _error = null;
       });
+    }
     try {
       final results = await Future.wait([
         _api.listLocalNetworks(),
@@ -429,7 +430,7 @@ class _NetworkMonitoringPageState extends State<NetworkMonitoringPage> {
             ),
             const SizedBox(height: 7),
             Text(
-              '${value.toStringAsFixed(2)}',
+              value.toStringAsFixed(2),
               style: Theme.of(
                 context,
               ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),

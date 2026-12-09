@@ -37,11 +37,12 @@ class _VirtualPortsPageState extends State<VirtualPortsPage> {
 
   Future<void> _load({bool silent = false}) async {
     if (!mounted) return;
-    if (!silent)
+    if (!silent) {
       setState(() {
         _loading = true;
         _error = null;
       });
+    }
     try {
       final response = await _client.get(
         Uri.parse('$apiBaseUrl/endpoint/virtual-ports'),

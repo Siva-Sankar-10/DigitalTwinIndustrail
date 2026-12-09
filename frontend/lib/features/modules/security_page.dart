@@ -41,11 +41,12 @@ class _SecurityPageState extends State<SecurityPage> {
 
   Future<void> _load({bool silent = false}) async {
     if (!mounted) return;
-    if (!silent)
+    if (!silent) {
       setState(() {
         _loading = true;
         _error = null;
       });
+    }
     try {
       final result = await _api.getFindings();
       Map<String, dynamic>? riskResult;

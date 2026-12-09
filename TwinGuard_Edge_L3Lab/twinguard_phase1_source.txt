@@ -1,0 +1,1286 @@
+TWINGUARD EDGE 2.0 - SOURCE REVIEW
+
+========== app\main.py ==========
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from app.api.routes.system import router as system_router
+from app.api.routes.devices import router as devices_router
+from app.api.routes.discovery import router as discovery_router
+from app.api.routes.topology import router as topology_router
+from app.api.routes.endpoint import router as endpoint_router
+from app.api.routes.security import router as security_router
+from app.api.routes.remote import router as remote_router
+from app.api.routes.sandbox import router as sandbox_router
+from app.api.routes.monitoring import router as monitoring_router
+from app.core.config import Settings, get_settings
+from app.services.discovery_monitor import discovery_monitor_loop
+from app.db.init_db import initialize_database
+from app.core.logging_config import configure_logging
+
+
+configure_logging()
+
+logger = logging.getLogger(__name__)
+settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    initialize_database()
+    logger.info(
+        "%s starting in %s mode",
+        settings.app_name,
+        settings.app_env,
+    )
+
+    monitor_task = asyncio.create_task(
+        discovery_monitor_loop(),
+        name="twinguard-discovery-monitor",
+    )
+
+    try:
+        yield
+    finally:
+        monitor_task.cancel()
+        try:
+            await monitor_task
+        except asyncio.CancelledError:
+            pass
+
+        logger.info("%s shutting down", settings.app_name)
+
+
+app = FastAPI(
+    title=settings.app_name,
+    version=settings.app_version,
+    description=(
+        "Offline-first enterprise network intelligence "
+        "and remote infrastructure monitoring platform."
+    ),
+    lifespan=lifespan,
+)
+
+# Development only: allow local Flutter Web origins.
+# Native Android requests do not use browser CORS.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"^http://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-Admin-Key", "X-Agent-ID", "X-Enrollment-Key"],
+)
+
+app.include_router(system_router)
+app.include_router(devices_router)
+app.include_router(discovery_router)
+app.include_router(topology_router)
+app.include_router(endpoint_router)
+app.include_router(security_router)
+app.include_router(remote_router)
+app.include_router(sandbox_router)
+app.include_router(monitoring_router)
+
+
+def _is_local_development_browser(request: Request, access_settings: Settings) -> bool:
+    """Allow the local Flutter development browser without a Tailscale header.
+
+    This exception is restricted to development mode, a loopback TCP client,
+    and a localhost HTTP Origin/Referer. It is not active in production and
+    does not relax authentication for tailnet or public clients.
+    """
+    if access_settings.app_env.strip().casefold() not in {"development", "dev"}:
+        return False
+
+    client_host = request.client.host if request.client else ""
+    if client_host not in {"127.0.0.1", "::1", "localhost"}:
+        return False
+
+    source = request.headers.get("origin", "").strip()
+    if not source:
+        source = request.headers.get("referer", "").strip()
+    if not source:
+        return False
+
+    try:
+        parsed = urlsplit(source)
+        return (
+            parsed.scheme == "http"
+            and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+        )
+    except ValueError:
+        return False
+
+
+@app.middleware("http")
+async def tailscale_identity_guard(request: Request, call_next):
+    """Require an allowlisted Serve identity for browser/API access in tailnet mode.
+
+    Agent enrollment, telemetry and command polling/results retain their own
+    enrollment-key or per-agent bearer-token authentication.
+    """
+    if request.method == "OPTIONS":
+        return await call_next(request)
+
+    path = request.url.path
+    if path.startswith("/api/v1/"):
+        agent_auth_paths = {
+            "/api/v1/endpoint/enroll",
+            "/api/v1/endpoint/telemetry",
+            "/api/v1/endpoint/commands/poll",
+        }
+        is_agent_result = path.startswith("/api/v1/endpoint/commands/") and path.endswith("/result")
+        # This diagnostic endpoint deliberately reports only boolean state; it
+        # never returns the identity header value or any configured secret.
+        if path not in agent_auth_paths and not is_agent_result and path != "/api/v1/auth/status":
+            access_settings = Settings()
+            if access_settings.tailscale_trust_identity_headers:
+                identity = request.headers.get("Tailscale-User-Login", "").strip().casefold()
+                allowed = {
+                    item.strip().casefold()
+                    for item in access_settings.tailscale_admin_users.split(",")
+                    if item.strip()
+                }
+                local_dev_browser = _is_local_development_browser(
+                    request,
+                    access_settings,
+                )
+                if not local_dev_browser and (not identity or identity not in allowed):
+                    return JSONResponse(
+                        status_code=401,
+                        content={"detail": "An allowlisted Tailscale identity is required."},
+                    )
+
+    return await call_next(request)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(
+    request: Request,
+    exc: Exception,
+):
+    logger.exception(
+        "Unhandled error on %s %s",
+        request.method,
+        request.url.path,
+    )
+
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": "An unexpected server error occurred."
+        },
+    )
+
+@app.get("/api/v1/auth/status", include_in_schema=True, tags=["Authentication"])
+def authentication_status(request: Request):
+    """Safe diagnostic for reverse-proxy identity configuration.
+
+    Does not disclose the caller identity, admin key, enrollment key, or allowlist.
+    """
+    access_settings = Settings()
+    login = request.headers.get("Tailscale-User-Login", "").strip().casefold()
+    allowed_users = {
+        item.strip().casefold()
+        for item in access_settings.tailscale_admin_users.split(",")
+        if item.strip()
+    }
+    return {
+        "tailscale_identity_mode": access_settings.tailscale_trust_identity_headers,
+        "identity_header_present": bool(login),
+        "admin_allowlist_configured": bool(allowed_users),
+        "identity_authorized": bool(login and login in allowed_users),
+        "admin_key_configured": bool(access_settings.admin_api_key),
+        "note": "Only boolean configuration status is returned; no identity or secret values are disclosed.",
+    }
+
+
+
+# Serve the production Flutter Web build from the same origin as the API.
+# This lets a phone browser use the tailnet HTTPS URL without hard-coded localhost URLs.
+WEB_BUILD_DIR = Path(__file__).resolve().parents[1] / "frontend" / "build" / "web"
+if WEB_BUILD_DIR.is_dir() and (WEB_BUILD_DIR / "index.html").is_file():
+    app.mount("/assets", StaticFiles(directory=WEB_BUILD_DIR / "assets"), name="flutter-assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def flutter_web_app(full_path: str):
+        if full_path.startswith(("api/", "docs", "redoc", "openapi.json", "health")):
+            return JSONResponse(status_code=404, content={"detail": "Not found"})
+        requested = (WEB_BUILD_DIR / full_path).resolve()
+        if requested.is_relative_to(WEB_BUILD_DIR.resolve()) and requested.is_file():
+            return FileResponse(requested)
+        return FileResponse(WEB_BUILD_DIR / "index.html")
+
+
+
+========== app\services\network_discovery.py ==========
+import asyncio
+import ipaddress
+import os
+import re
+import socket
+import subprocess
+
+from dataclasses import dataclass
+
+import psutil
+
+from app.services.device_identity import normalize_mac_address
+
+
+# A /20 contains 4,094 usable IPv4 host addresses. Larger subnets are
+# deliberately excluded from automatic discovery to keep scans bounded.
+MAX_DISCOVERY_HOSTS = 4094
+MAX_CONCURRENT_PINGS = 64
+PING_BATCH_SIZE = 256
+PING_PROCESS_TIMEOUT_SECONDS = 2.5
+
+
+def is_excluded_hyperv_interface(name: str) -> bool:
+    """Hide Hyper-V virtual Ethernet adapters from LAN discovery.
+
+    Physical Wi-Fi and Ethernet adapters remain eligible. This is a display /
+    discovery exclusion only; it never disables or changes a Windows adapter.
+    """
+    normalized = str(name or "").casefold()
+    return any(marker in normalized for marker in (
+        "vethernet", "hyper-v", "hyperv", "default switch", "vmswitch",
+    ))
+
+
+def get_wifi_ssids() -> dict[str, str]:
+    if os.name != "nt":
+        return {}
+
+    command = "chcp 65001>nul & netsh wlan show interfaces"
+
+    try:
+        result = subprocess.run(
+            command,
+            shell=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=8,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+
+    if result.returncode != 0:
+        return {}
+
+    ssids = {}
+
+    # Parse each interface block separately.
+    blocks = re.split(
+        r"(?im)^\s*Name\s*:\s*",
+        result.stdout,
+    )
+
+    for block in blocks[1:]:
+        lines = block.splitlines()
+
+        if not lines:
+            continue
+
+        interface_name = lines[0].strip()
+
+        if not interface_name:
+            continue
+
+        # Match SSID exactly, never BSSID.
+        match = re.search(
+            r"(?im)^\s*SSID\s*:\s*(.*?)\s*$",
+            block,
+        )
+
+        if match is None:
+            continue
+
+        ssid = match.group(1).strip()
+
+        if ssid and ssid not in ("0", "<not connected>"):
+            ssids[interface_name.casefold()] = ssid
+
+    return ssids
+
+
+@dataclass(frozen=True)
+class LocalNetworkCandidate:
+    interface_name: str
+    ip_address: str
+    netmask: str
+    cidr: str
+    mac_address: str | None
+    is_up: bool
+    host_count: int
+    scan_eligible: bool
+    ssid: str | None = None
+
+    @property
+    def identity_key(self) -> str:
+        """Identity for a remembered LAN; SSID is preferred over adapter name."""
+        if self.ssid and self.ssid.strip():
+            return f"wifi|{self.ssid.strip().casefold()}|{self.cidr}"
+        if self.mac_address:
+            return f"ethernet|{self.cidr}|{self.mac_address.casefold()}"
+        return f"subnet|{self.cidr}"
+def get_local_networks() -> list[LocalNetworkCandidate]:
+    interfaces = psutil.net_if_addrs()
+    statistics = psutil.net_if_stats()
+    wifi_ssids = get_wifi_ssids()
+
+    candidates = []
+
+    for interface_name, addresses in interfaces.items():
+        if is_excluded_hyperv_interface(interface_name):
+            continue
+        stats = statistics.get(interface_name)
+
+        if stats is None or not stats.isup:
+            continue
+
+        ipv4_entry = next(
+            (
+                item for item in addresses
+                if item.family == socket.AF_INET
+                and item.address
+                and item.netmask
+            ),
+            None,
+        )
+
+        if ipv4_entry is None:
+            continue
+
+        try:
+            address = ipaddress.IPv4Address(ipv4_entry.address)
+
+            if (
+                address.is_loopback
+                or address.is_link_local
+                or not address.is_private
+            ):
+                continue
+
+            network = ipaddress.ip_network(
+                f"{ipv4_entry.address}/{ipv4_entry.netmask}",
+                strict=False,
+            )
+
+        except ValueError:
+            continue
+
+        if not network.is_private:
+            continue
+
+        if network.prefixlen < 31:
+            host_count = network.num_addresses - 2
+        else:
+            host_count = network.num_addresses
+
+        mac_address = None
+
+        for item in addresses:
+            if item.family == psutil.AF_LINK and item.address:
+                mac_address = normalize_mac_address(item.address)
+                if mac_address:
+                    break
+                
+
+        candidates.append(
+            LocalNetworkCandidate(
+                interface_name=interface_name,
+                ssid=wifi_ssids.get(interface_name.casefold()),
+                ip_address=address.compressed,
+                netmask=ipv4_entry.netmask,
+                cidr=str(network),
+                mac_address=mac_address,
+                is_up=True,
+                host_count=host_count,
+                scan_eligible=(
+                    host_count > 0
+                    and host_count <= MAX_DISCOVERY_HOSTS
+                    and (
+                        not interface_name.casefold().startswith(
+                            ("wi-fi", "wifi", "wlan", "wireless")
+                        )
+                        or bool(wifi_ssids.get(interface_name.casefold()))
+                    )
+                ),
+            )
+        )
+
+    return candidates
+
+
+async def _ping_host(ip_address: str) -> bool:
+    if os.name == "nt":
+        arguments = ["-n", "1", "-w", "700", ip_address]
+    else:
+        arguments = ["-c", "1", "-W", "1", ip_address]
+
+    process = None
+    try:
+        process = await asyncio.create_subprocess_exec(
+            "ping",
+            *arguments,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+
+        output, _ = await asyncio.wait_for(
+            process.communicate(),
+            timeout=PING_PROCESS_TIMEOUT_SECONDS,
+        )
+
+        text = output.decode(errors="replace").lower()
+        if os.name == "nt":
+            return bool(re.search(r"ttl\s*=\s*\d+", text))
+        return "bytes from" in text
+
+    except asyncio.CancelledError:
+        if process is not None and process.returncode is None:
+            process.kill()
+            await process.wait()
+        raise
+    except (OSError, asyncio.TimeoutError):
+        if process is not None and process.returncode is None:
+            process.kill()
+            await process.wait()
+        return False
+
+
+async def ping_sweep(
+    network: ipaddress.IPv4Network,
+    local_ip: str,
+) -> list[str]:
+    """Probe a private subnet using bounded batches and bounded concurrency.
+
+    Only one batch of at most PING_BATCH_SIZE tasks is allocated at a time;
+    this avoids creating thousands of pending asyncio tasks for a /20 scan.
+    """
+    semaphore = asyncio.Semaphore(MAX_CONCURRENT_PINGS)
+    responsive: list[str] = []
+    batch: list[str] = []
+
+    async def probe(address: str) -> str | None:
+        async with semaphore:
+            return address if await _ping_host(address) else None
+
+    async def scan_batch(addresses: list[str]) -> None:
+        results = await asyncio.gather(*(probe(address) for address in addresses))
+        responsive.extend(address for address in results if address is not None)
+
+    for address in network.hosts():
+        address_text = str(address)
+        if address_text == local_ip:
+            continue
+        batch.append(address_text)
+        if len(batch) >= PING_BATCH_SIZE:
+            await scan_batch(batch)
+            batch = []
+
+    if batch:
+        await scan_batch(batch)
+
+    return sorted(responsive, key=lambda value: int(ipaddress.IPv4Address(value)))
+
+
+def get_interface_link_state(interface_name: str) -> str:
+    """Return OS-reported interface state; this is not definitive cable proof."""
+    try:
+        stats = psutil.net_if_stats().get(interface_name)
+    except (OSError, RuntimeError):
+        return "unknown"
+    if stats is None:
+        return "unknown"
+    return "up" if stats.isup else "down"
+
+
+async def read_arp_table(
+    network: ipaddress.IPv4Network,
+) -> dict[str, str]:
+
+    if os.name == "nt":
+        arguments = ["arp", "-a"]
+    else:
+        arguments = ["ip", "neigh", "show"]
+
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *arguments,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+
+        stdout, _ = await asyncio.wait_for(
+            process.communicate(),
+            timeout=5,
+        )
+
+    except (OSError, asyncio.TimeoutError):
+        return {}
+
+    output = stdout.decode(errors="replace")
+
+    pattern = re.compile(
+        r"^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+"
+        r"([0-9a-fA-F]{2}(?:[-:][0-9a-fA-F]{2}){5})"
+        r"\s+dynamic\b",
+        re.MULTILINE | re.IGNORECASE,
+    )
+
+    neighbors = {}
+
+    for match in pattern.finditer(output):
+        ip_address = match.group(1)
+        mac_address = normalize_mac_address(match.group(2))
+
+        try:
+            address = ipaddress.ip_address(ip_address)
+        except ValueError:
+            continue
+
+        if (
+            address in network
+            and mac_address is not None
+        ):
+            neighbors[ip_address] = mac_address
+
+    return neighbors
+
+
+def get_hostname() -> str:
+    return socket.gethostname()
+
+
+========== app\api\routes\discovery.py ==========
+import asyncio
+import ipaddress
+import json
+import time
+from datetime import datetime, timezone
+
+
+from dataclasses import asdict
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session, selectinload
+
+from app.db.session import get_db
+from app.models import Device, DeviceObservation, Network, NetworkInterface
+from app.services.device_identity import IdentityMatchDecision
+from app.services.device_registry import (
+    has_three_consecutive_icmp_misses,
+    register_device_observation,
+)
+
+from app.services.network_discovery import (
+    LocalNetworkCandidate,
+    get_local_networks,
+    get_hostname,
+    get_interface_link_state,
+    MAX_DISCOVERY_HOSTS,
+    ping_sweep,
+    read_arp_table,
+)
+
+
+SCAN_LOCK = asyncio.Lock()
+
+
+router = APIRouter(
+    prefix="/api/v1/discovery",
+    tags=["Automatic Network Discovery"],
+)
+
+
+class ScanRequest(BaseModel):
+    interface_name: str = Field(min_length=1, max_length=100)
+
+
+def _find_candidate(
+    interface_name: str,
+) -> LocalNetworkCandidate | None:
+
+    return next(
+        (
+            item for item in get_local_networks()
+            if item.interface_name == interface_name
+        ),
+        None,
+    )
+
+
+@router.get("/local-networks")
+def list_local_networks():
+    return [
+        asdict(candidate)
+        for candidate in get_local_networks()
+    ]
+
+
+async def _scan_local_network(
+    payload: ScanRequest,
+    db: Session,
+):
+    candidate = _find_candidate(payload.interface_name)
+
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="The selected network interface is no longer available.",
+        )
+
+    if candidate.host_count > MAX_DISCOVERY_HOSTS:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Subnet {candidate.cidr} has {candidate.host_count} usable "
+                f"hosts; the configured discovery ceiling is "
+                f"{MAX_DISCOVERY_HOSTS}. Select a smaller private subnet."
+            ),
+        )
+
+    if not candidate.scan_eligible:
+        is_wireless = candidate.interface_name.casefold().startswith(
+            ("wi-fi", "wifi", "wlan", "wireless")
+        )
+        detail = (
+            "The selected Wi-Fi interface is not associated with an SSID. "
+            "Connect it to a wireless network before scanning."
+            if is_wireless and not candidate.ssid
+            else "The selected interface is not eligible for local network discovery."
+        )
+        raise HTTPException(status_code=422, detail=detail)
+
+    subnet = ipaddress.ip_network(
+        candidate.cidr,
+        strict=True,
+    )
+
+    if not subnet.is_private or subnet.version != 4:
+        raise HTTPException(
+            status_code=403,
+            detail="Only private IPv4 network discovery is permitted.",
+        )
+
+    started = time.monotonic()
+    review_items = []
+    discovered_items = []
+    new_count = 0
+    updated_count = 0
+
+    try:
+        network_record = (
+            db.query(Network)
+            .filter(Network.identity_key == candidate.identity_key)
+            .first()
+        )
+
+        # Adopt an older CIDR-only record once, preserving its device history.
+        if network_record is None:
+            network_record = (
+                db.query(Network)
+                .filter(
+                    Network.cidr == candidate.cidr,
+                    Network.identity_key.is_(None),
+                )
+                .first()
+            )
+
+        network_created = network_record is None
+
+        if network_record is None:
+            network_record = Network(
+                name=f"Auto-discovered {candidate.interface_name}"[:120],
+                cidr=candidate.cidr,
+                gateway_ip=None,
+                description=(
+                    "Automatically detected from the monitoring "
+                    "host's local network interface."
+                ),
+            )
+
+            db.add(network_record)
+            db.flush()
+
+        network_record.identity_key = candidate.identity_key
+        network_record.name = (
+            candidate.ssid.strip()
+            if candidate.ssid and candidate.ssid.strip()
+            else f"{candidate.interface_name} ({candidate.cidr})"
+        )[:120]
+
+        local_interface = (
+            db.query(NetworkInterface)
+            .filter(
+                NetworkInterface.network_id == network_record.id,
+                NetworkInterface.name == candidate.interface_name,
+            )
+            .first()
+        )
+
+        if local_interface is None:
+            local_interface = NetworkInterface(
+                network_id=network_record.id,
+                name=candidate.interface_name,
+                ip_address=candidate.ip_address,
+                mac_address=candidate.mac_address,
+                interface_type="monitoring_host",
+                is_enabled=True,
+            )
+            db.add(local_interface)
+        else:
+            local_interface.ip_address = candidate.ip_address
+            local_interface.mac_address = candidate.mac_address
+            local_interface.is_enabled = True
+
+        # Register the monitoring computer itself.
+        local_result = register_device_observation(
+            db,
+            network_id=network_record.id,
+            source="local_interface",
+            confidence=100,
+            mac_address=candidate.mac_address,
+            ip_address=candidate.ip_address,
+            hostname=get_hostname(),
+            device_type="monitoring_host",
+            details="Observed from the monitoring host's active local interface.",
+        )
+
+        def record_result(result, ip, mac, source):
+            nonlocal new_count, updated_count
+
+            if result.decision == IdentityMatchDecision.REVIEW_REQUIRED:
+                review_items.append({
+                    "ip_address": ip,
+                    "mac_address": mac,
+                    "candidate_device_ids": list(
+                        result.candidate_device_ids
+                    ),
+                    "message": result.message,
+                })
+                return
+
+            if result.device is None:
+                return
+
+            if result.created:
+                new_count += 1
+            else:
+                updated_count += 1
+
+            discovered_items.append({
+                "device_id": result.device.id,
+                "hostname": result.device.hostname,
+                "ip_address": ip,
+                "mac_address": mac,
+                "status": result.device.status,
+                "source": source,
+                "created": result.created,
+            })
+
+        record_result(
+            local_result,
+            candidate.ip_address,
+            candidate.mac_address,
+            "local_interface",
+        )
+
+        # Discover responding hosts on the authorized local subnet.
+        responsive_ips = await ping_sweep(
+            subnet,
+            candidate.ip_address,
+        )
+
+        # Enrich responsive IPs with MAC evidence from the neighbor table.
+        neighbors = await read_arp_table(subnet)
+
+        for ip_address in responsive_ips:
+            mac_address = neighbors.get(ip_address)
+
+            source = "icmp_arp" if mac_address else "icmp"
+            confidence = 95 if mac_address else 70
+
+            result = register_device_observation(
+                db,
+                network_id=network_record.id,
+                source=source,
+                confidence=confidence,
+                mac_address=mac_address,
+                ip_address=ip_address,
+                device_type="unknown",
+                details=(
+                    "ICMP echo response received during an "
+                    "authorized local subnet scan. "
+                    "MAC evidence collected from the ARP neighbor table "
+                    "when available."
+                ),
+            )
+
+            record_result(
+                result,
+                ip_address,
+                mac_address,
+                source,
+            )
+
+        # Record one missed probe per previously reachable device.
+        # Multiple interfaces/IPs belonging to one device count as one miss.
+        responsive_set = set(responsive_ips)
+
+        tracked_devices = (
+            db.query(Device)
+            .options(selectinload(Device.interfaces))
+            .filter(
+                Device.network_id == network_record.id,
+                Device.last_positive_seen_at.isnot(None),
+            )
+            .all()
+        )
+
+        miss_time = datetime.now(timezone.utc)
+        cached_by_misses = 0
+
+        for device in tracked_devices:
+            known_ips = set()
+
+            for interface in device.interfaces:
+                if not interface.ip_address:
+                    continue
+
+                try:
+                    address = ipaddress.ip_address(interface.ip_address)
+                except ValueError:
+                    continue
+
+                if address.version == 4 and address in subnet:
+                    ip_text = str(address)
+                    if ip_text != candidate.ip_address:
+                        known_ips.add(ip_text)
+
+            if not known_ips:
+                continue
+
+            # Any responding known address means this device was reachable.
+            if known_ips.intersection(responsive_set):
+                continue
+
+            db.add(
+                DeviceObservation(
+                    device_id=device.id,
+                    source="icmp_miss",
+                    confidence=70,
+                    details=json.dumps({
+                        "reason": "no_icmp_echo_response",
+                        "probe": "single_icmp_echo",
+                        "scanned_ips": sorted(known_ips),
+                        "subnet": candidate.cidr,
+                    }),
+                    observed_at=miss_time,
+                )
+            )
+            db.flush()
+
+            if has_three_consecutive_icmp_misses(db, device.id):
+                if device.status != "cached":
+                    device.status = "cached"
+                    device.updated_at = miss_time
+                    cached_by_misses += 1
+
+        scan_completed_at = datetime.now(timezone.utc)
+        network_record.last_scan_at = scan_completed_at
+        network_record.last_scan_interface = candidate.interface_name
+        network_record.last_scan_device_count = len(discovered_items)
+        network_record.last_scan_targets = candidate.host_count - 1
+        network_record.last_scan_status = "completed"
+        network_record.updated_at = scan_completed_at
+
+        db.commit()
+
+        return {
+            "status": "completed",
+            "network_id": network_record.id,
+            "network_created": network_created,
+            "interface_name": candidate.interface_name,
+            "local_ip": candidate.ip_address,
+            "cidr": candidate.cidr,
+            "targets_scanned": candidate.host_count - 1,
+            "icmp_responses": len(responsive_ips),
+            "devices_marked_cached_by_misses": cached_by_misses,
+            "new_devices": new_count,
+            "updated_devices": updated_count,
+            "review_required": len(review_items),
+            "elapsed_seconds": round(
+                time.monotonic() - started,
+                2,
+            ),
+            "devices": discovered_items,
+            "review_items": review_items,
+            "limitations": [
+                "ICMP-filtered devices may not respond.",
+                "MAC addresses may be unavailable for remote or routed devices.",
+                "This scan only covers the selected local IPv4 subnet.",
+                "No AI classification is claimed by this discovery operation.",
+            ],
+        }
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except Exception:
+        db.rollback()
+        raise
+
+
+
+@router.post("/scan")
+async def scan_local_network(
+    payload: ScanRequest,
+    db: Session = Depends(get_db),
+):
+    async with SCAN_LOCK:
+        return await _scan_local_network(payload, db)
+
+
+@router.post("/connection-check")
+def check_monitoring_connection(
+    db: Session = Depends(get_db),
+):
+    """
+    Verify previously monitored interfaces.
+
+    Monitoring disconnection does not determine individual device
+    reachability. Existing device statuses are preserved.
+    """
+
+    current_interfaces = {
+        item.interface_name.casefold(): item
+        for item in get_local_networks()
+    }
+
+    tracked = (
+        db.query(NetworkInterface, Network)
+        .join(
+            Network,
+            Network.id == NetworkInterface.network_id,
+        )
+        .filter(
+            NetworkInterface.interface_type == "monitoring_host"
+        )
+        .all()
+    )
+
+    if not tracked:
+        return {
+            "status": "not_configured",
+            "monitoring_connected": None,
+            "interfaces": [],
+            "devices_marked_cached": 0,
+        }
+
+    network_states = {}
+    interface_results = []
+
+    for interface, network in tracked:
+        candidate = current_interfaces.get(
+            interface.name.casefold()
+        )
+
+        link_state = get_interface_link_state(interface.name)
+        adapter_name = interface.name.casefold()
+
+        is_wireless = adapter_name.startswith(
+            ("wi-fi", "wifi", "wlan", "wireless")
+        )
+
+        connected = bool(
+            candidate is not None
+            and candidate.is_up
+            and candidate.cidr == network.cidr
+            and (
+                not is_wireless
+                or bool(candidate.ssid)
+            )
+        )
+
+        network_states[network.id] = (
+            network_states.get(network.id, False) or connected
+        )
+
+        if connected and candidate is not None:
+            interface.ip_address = candidate.ip_address
+            interface.mac_address = candidate.mac_address
+
+        physical_disconnect_suspected = bool(
+            not is_wireless and link_state == "down"
+        )
+        failure_type = None
+        failure_layer = None
+        if physical_disconnect_suspected:
+            failure_type = "local_interface_link_down"
+            failure_layer = "L1"
+        elif is_wireless and not connected:
+            failure_type = "wireless_not_associated_or_unavailable"
+            failure_layer = "L1/L2"
+        elif not connected:
+            failure_type = "interface_or_network_unavailable"
+            failure_layer = "L1-L3 (undetermined)"
+
+        interface_results.append({
+            "network_id": network.id,
+            "network_name": network.name,
+            "cidr": network.cidr,
+            "interface_name": interface.name,
+            "connected": connected,
+            "link_state": link_state,
+            "physical_disconnect_suspected": physical_disconnect_suspected,
+            "failure_type": failure_type,
+            "failure_layer": failure_layer,
+            "diagnosis_confidence": (
+                "os_reported_link_down" if physical_disconnect_suspected
+                else "insufficient_evidence" if not connected
+                else "connected"
+            ),
+            "diagnosis_note": (
+                "The operating system reports this local adapter link as down. "
+                "This suggests a Layer 1 link problem but does not prove the exact cause."
+                if physical_disconnect_suspected
+                else "A missing network candidate or failed ping alone cannot prove a cable is unplugged."
+                if not connected
+                else "The monitored interface and network are currently present."
+            ),
+            "ssid": candidate.ssid if candidate else None,
+            "current_ip": candidate.ip_address if candidate else None,
+        })
+
+    db.commit()
+
+    monitoring_connected = any(network_states.values())
+
+    return {
+        "status": (
+            "connected"
+            if monitoring_connected
+            else "disconnected"
+        ),
+        "monitoring_connected": monitoring_connected,
+        "interfaces": interface_results,
+        "devices_marked_cached": 0,
+    }
+
+========== app\services\device_identity.py ==========
+import ipaddress
+import re
+
+from dataclasses import dataclass
+from enum import Enum
+
+
+class IdentityMatchDecision(str, Enum):
+    STRONG_MATCH = "strong_match"
+    REVIEW_REQUIRED = "review_required"
+    NO_MATCH = "no_match"
+    INSUFFICIENT_EVIDENCE = "insufficient_evidence"
+
+
+@dataclass(frozen=True)
+class IdentityAttributes:
+    network_id: str | None = None
+    mac_address: str | None = None
+    ip_address: str | None = None
+    hostname: str | None = None
+
+
+def normalize_mac_address(value: str | None) -> str | None:
+    if not value:
+        return None
+
+    compact = re.sub(r"[:.\-]", "", value.strip().lower())
+
+    if re.fullmatch(r"[0-9a-f]{12}", compact) is None:
+        return None
+
+    first_octet = int(compact[:2], 16)
+
+    if first_octet & 1 or compact == "000000000000":
+        return None
+
+    return ":".join(
+        compact[index:index + 2]
+        for index in range(0, 12, 2)
+    )
+
+
+def normalize_ip_address(value: str | None) -> str | None:
+    if not value:
+        return None
+
+    candidate = value.strip()
+
+    if candidate.startswith("[") and candidate.endswith("]"):
+        candidate = candidate[1:-1]
+
+    try:
+        return ipaddress.ip_address(candidate).compressed
+    except ValueError:
+        return None
+
+
+def normalize_hostname(value: str | None) -> str | None:
+    if not value:
+        return None
+
+    candidate = value.strip().rstrip(".")
+
+    if not candidate or any(character.isspace() for character in candidate):
+        return None
+
+    try:
+        normalized = candidate.encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        return None
+
+    if len(normalized) > 253:
+        return None
+
+    labels = normalized.split(".")
+
+    if any(
+        re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) is None
+        for label in labels
+    ):
+        return None
+
+    return normalized
+
+
+def evaluate_identity_match(
+    observation: IdentityAttributes,
+    candidate: IdentityAttributes,
+) -> IdentityMatchDecision:
+
+    if not observation.network_id or not candidate.network_id:
+        return IdentityMatchDecision.INSUFFICIENT_EVIDENCE
+
+    if observation.network_id != candidate.network_id:
+        return IdentityMatchDecision.NO_MATCH
+
+    observed_mac = normalize_mac_address(observation.mac_address)
+    candidate_mac = normalize_mac_address(candidate.mac_address)
+
+    observed_ip = normalize_ip_address(observation.ip_address)
+    candidate_ip = normalize_ip_address(candidate.ip_address)
+
+    observed_hostname = normalize_hostname(observation.hostname)
+    candidate_hostname = normalize_hostname(candidate.hostname)
+
+    if not any((observed_mac, observed_ip, observed_hostname)):
+        return IdentityMatchDecision.INSUFFICIENT_EVIDENCE
+
+    if observed_mac and candidate_mac and observed_mac == candidate_mac:
+        return IdentityMatchDecision.STRONG_MATCH
+
+    same_ip = (
+        observed_ip is not None
+        and candidate_ip is not None
+        and observed_ip == candidate_ip
+    )
+
+    same_hostname = (
+        observed_hostname is not None
+        and candidate_hostname is not None
+        and observed_hostname == candidate_hostname
+    )
+
+    if same_ip or same_hostname:
+        return IdentityMatchDecision.REVIEW_REQUIRED
+
+    return IdentityMatchDecision.NO_MATCH
+
+========== frontend\test\widget_test.dart ==========
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:edge/main.dart';
+
+void main() {
+  Future<void> openApp(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const TwinGuardApp());
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('TwinGuard dashboard loads with four bottom destinations', (
+    tester,
+  ) async {
+    await openApp(tester);
+
+    expect(find.text('Network Overview'), findsOneWidget);
+    expect(find.text('Live infrastructure'), findsOneWidget);
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Network'), findsOneWidget);
+    expect(find.text('Security'), findsOneWidget);
+    expect(find.text('More'), findsOneWidget);
+  });
+
+  testWidgets('Device inventory is available from More', (tester) async {
+    await openApp(tester);
+
+    await tester.tap(find.byIcon(Icons.grid_view_rounded));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Devices').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Network Discovery'), findsOneWidget);
+    expect(find.text('Detect Networks'), findsOneWidget);
+    expect(find.text('Scan Selected Network'), findsOneWidget);
+  });
+
+  testWidgets('Network monitoring is a primary navigation destination', (
+    tester,
+  ) async {
+    await openApp(tester);
+
+    await tester.tap(find.byIcon(Icons.lan_rounded).last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Network Monitoring'), findsOneWidget);
+    expect(find.text('Internet bandwidth'), findsOneWidget);
+    expect(find.text('Connected network interfaces'), findsOneWidget);
+    expect(find.text('Known discovered networks'), findsOneWidget);
+  });
+
+  testWidgets('Settings exposes appearance and the app manual', (tester) async {
+    await openApp(tester);
+
+    await tester.tap(find.byIcon(Icons.grid_view_rounded));
+    await tester.pumpAndSettle();
+    final settingsTile = find.text('Settings & manual');
+    await tester.ensureVisible(settingsTile);
+    await tester.tap(settingsTile);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Appearance'), findsOneWidget);
+    expect(find.text('How TwinGuard works'), findsOneWidget);
+    expect(find.text('Open app manual'), findsOneWidget);
+  });
+}
+

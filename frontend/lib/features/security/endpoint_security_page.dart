@@ -110,8 +110,9 @@ class _EndpointSecurityPageState extends State<EndpointSecurityPage> {
         if (address != null &&
             address.isNotEmpty &&
             address != '127.0.0.1' &&
-            address != '::1')
+            address != '::1') {
           addresses.add(address);
+        }
       }
     }
     final selected = _agents

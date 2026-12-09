@@ -40,11 +40,12 @@ class _MonitoringPageState extends State<MonitoringPage> {
 
   Future<void> _refresh({bool silent = false}) async {
     if (!mounted) return;
-    if (!silent)
+    if (!silent) {
       setState(() {
         _loading = true;
         _error = null;
       });
+    }
     try {
       final results = await Future.wait([
         _api.listLocalNetworks(),

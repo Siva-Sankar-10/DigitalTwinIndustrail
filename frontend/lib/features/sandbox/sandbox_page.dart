@@ -94,11 +94,12 @@ class _SandboxPageState extends State<SandboxPage> {
         _loading = false;
       });
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _error = error.toString();
           _loading = false;
         });
+      }
     }
   }
 
@@ -148,23 +149,25 @@ class _SandboxPageState extends State<SandboxPage> {
         }),
       );
       final data = jsonDecode(response.body);
-      if (response.statusCode < 200 || response.statusCode >= 300)
+      if (response.statusCode < 200 || response.statusCode >= 300) {
         throw Exception(
           data is Map
               ? data['detail'] ?? response.statusCode
               : response.statusCode,
         );
+      }
       if (!mounted) return;
       setState(() {
         _result = Map<String, dynamic>.from(data as Map);
         _running = false;
       });
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _error = error.toString();
           _running = false;
         });
+      }
     }
   }
 

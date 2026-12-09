@@ -9,6 +9,28 @@ logs/
 *.db-shm
 *.db-wal
 
+# Python
+backend/venv/
+backend/.venv/
+__pycache__/
+*.py[cod]
+
+# Flutter and Android
+.dart_tool/
+**/build/
+.flutter-plugins
+.flutter-plugins-dependencies/
+
+# Local data
+*.db
+*.sqlite
+*.sqlite3
+backend/data/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
 # Flutter generated files
 frontend/.dart_tool/
 frontend/build/

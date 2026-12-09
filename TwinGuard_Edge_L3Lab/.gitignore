@@ -1,0 +1,29 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+credentials.local.txt
+data/
+logs/
+*.db
+*.db-shm
+*.db-wal
+
+# Flutter generated files
+frontend/.dart_tool/
+frontend/build/
+frontend/.flutter-plugins
+frontend/.flutter-plugins-dependencies
+frontend/.packages
+frontend/coverage/
+frontend/android/local.properties
+frontend/ios/Flutter/Generated.xcconfig
+frontend/ios/Flutter/flutter_export_environment.sh
+
+# IDE and temporary files
+frontend/.idea/
+frontend/*.iml
+*.bak
+*.tmp
+.DS_Store
