@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:edge/main.dart';
 
@@ -61,11 +61,11 @@ void main() {
     final settingsTile = find.text('Settings & manual');
     await tester.ensureVisible(settingsTile);
     await tester.tap(settingsTile);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.text('Appearance'), findsOneWidget);
     expect(find.text('How TwinGuard works'), findsOneWidget);
     expect(find.text('Open app manual'), findsOneWidget);
   });
 }
-

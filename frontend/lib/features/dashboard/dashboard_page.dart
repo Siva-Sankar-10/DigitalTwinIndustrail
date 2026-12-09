@@ -44,22 +44,41 @@ class _DashboardPageState extends State<DashboardPage> {
 
   Future<void> _refresh({bool silent = false}) async {
     if (!mounted) return;
+
     if (!silent) {
       setState(() {
         _loading = true;
         _error = null;
       });
     }
+
     try {
       final results = await Future.wait([
         _deviceApi.listNetworks(),
-        _deviceApi.listDevices(),
         _securityApi.getFindings(),
       ]);
+
       if (!mounted) return;
+
       final networks = results[0] as List<NetworkRecord>;
-      final devices = results[1] as List<DeviceRecord>;
-      final security = results[2] as SecurityFindingsResponse;
+      final security = results[1] as SecurityFindingsResponse;
+
+      // Only networks currently detected by the backend are eligible.
+      final connectedNetworks = networks
+          .where((network) => network.connectedNow)
+          .toList();
+
+      // Fetch devices separately for each currently connected network.
+      final deviceGroups = await Future.wait(
+        connectedNetworks.map(
+          (network) => _deviceApi.listDevices(networkId: network.id),
+        ),
+      );
+
+      final devices = deviceGroups.expand((group) => group).toList();
+
+      if (!mounted) return;
+
       setState(() {
         _networks = networks;
         _devices = devices;
@@ -70,6 +89,7 @@ class _DashboardPageState extends State<DashboardPage> {
       });
     } catch (error) {
       if (!mounted) return;
+
       setState(() {
         _loading = false;
         _error = error.toString();
