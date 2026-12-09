@@ -48,3 +48,7 @@ frontend/*.iml
 *.bak
 *.tmp
 .DS_Store
+
+# Installer files
+DiscordSetup.exe
+*.exe
