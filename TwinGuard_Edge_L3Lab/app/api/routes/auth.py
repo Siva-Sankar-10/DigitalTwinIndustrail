@@ -1,4 +1,5 @@
 from collections import defaultdict, deque
+import ipaddress
 import re
 import threading
 import time
@@ -23,30 +24,47 @@ _USERNAME = re.compile(r"^[a-zA-Z0-9_.@-]{3,120}$")
 ROLE_NAMES = {"viewer", "analyst", "network_admin", "admin"}
 
 
-def _is_local_development_browser(request: Request) -> bool:
-    """Allow the local development browser without an interactive user login."""
+def _is_local_development_client(request: Request) -> bool:
+    """Allow loopback browsers and explicitly configured lab-subnet clients in development."""
     settings = Settings()
     if settings.app_env.strip().casefold() not in {"development", "dev"}:
         return False
 
     client_host = request.client.host if request.client else ""
-    if client_host not in {"127.0.0.1", "::1", "localhost"}:
-        return False
-
-    source = request.headers.get("origin", "").strip()
-    if not source:
-        source = request.headers.get("referer", "").strip()
-    if not source:
-        return False
-
     try:
-        parsed = urlsplit(source)
-        return (
-            parsed.scheme == "http"
-            and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
-        )
+        client_ip = ipaddress.ip_address(client_host)
     except ValueError:
         return False
+
+    if client_ip.is_loopback:
+        source = request.headers.get("origin", "").strip()
+        if not source:
+            source = request.headers.get("referer", "").strip()
+        if not source:
+            return False
+        try:
+            parsed = urlsplit(source)
+            return (
+                parsed.scheme == "http"
+                and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+            )
+        except ValueError:
+            return False
+
+    if not client_ip.is_private:
+        return False
+
+    for raw_network in settings.management_cidrs.split(","):
+        value = raw_network.strip()
+        if not value:
+            continue
+        try:
+            network = ipaddress.ip_network(value, strict=False)
+        except ValueError:
+            continue
+        if client_ip in network:
+            return True
+    return False
 
 
 class LoginRequest(BaseModel):
@@ -113,7 +131,7 @@ def require_current_user(
         request.state.current_user = tailscale_user
         return tailscale_user
 
-    if _is_local_development_browser(request):
+    if _is_local_development_client(request):
         local_user = {
             "sub": "local-development",
             "username": "Local operator",
