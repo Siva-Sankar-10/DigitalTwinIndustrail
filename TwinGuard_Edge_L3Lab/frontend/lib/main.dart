@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'app/auth_gate.dart';
+import 'app/app_shell.dart';
 import 'app/app_theme.dart';
 import 'services/api_server_config.dart';
 
@@ -32,7 +32,7 @@ class _TwinGuardAppState extends State<TwinGuardApp> {
       theme: TwinGuardTheme.light,
       darkTheme: TwinGuardTheme.dark,
       themeMode: _themeMode,
-      home: AuthGate(themeMode: _themeMode, onThemeModeChanged: _setThemeMode),
+      home: AppShell(themeMode: _themeMode, onThemeModeChanged: _setThemeMode),
     );
   }
 }
