@@ -23,11 +23,12 @@ The root backend has no per-user login dependency on its application routers. It
 
 The nested backend supports three operator-access paths:
 
-1. **Local development browser:** When `APP_ENV` is `development` or `dev`, a request is treated as a local development administrator only when its TCP client is loopback and its HTTP Origin or Referer is an HTTP localhost/loopback address.
-2. **Tailscale identity:** When `TAILSCALE_TRUST_IDENTITY_HEADERS=true`, an allowlisted `Tailscale-User-Login` identity is treated as an administrator.
-3. **Legacy bearer session:** The existing user-authentication API and bearer-session validation remain available for compatibility. The Flutter application no longer presents a login form.
+1. **Local development browser:** When `APP_ENV` is `development` or `dev`, a request from a loopback client is accepted only when its HTTP Origin or Referer is an HTTP localhost/loopback address.
+2. **Configured lab subnet:** In development mode, a private client address is accepted only when it belongs to a CIDR listed in `TWINGUARD_MANAGEMENT_CIDRS`. The `Start-TwinGuardPhoneLab.ps1` launcher derives the host's active private subnet and passes that subnet to the backend process, allowing a phone on the same lab Wi-Fi to connect without an account login.
+3. **Tailscale identity:** When `TAILSCALE_TRUST_IDENTITY_HEADERS=true`, an allowlisted `Tailscale-User-Login` identity is treated as an administrator.
+4. **Legacy bearer session:** The existing user-authentication API and bearer-session validation remain available for compatibility. The Flutter application no longer presents a login form.
 
-The local development exception is not active in production and does not grant access to remote clients. A request without a valid local development context, allowlisted Tailscale identity, or legacy bearer session remains denied by the nested backend.
+The local-browser and configured-subnet exceptions are not active in production. The subnet exception is limited to the explicitly configured private CIDR; it does not grant access to arbitrary private networks. A request without a valid local development context, allowlisted Tailscale identity, or legacy bearer session remains denied by the nested backend.
 
 ## Endpoint-agent authentication remains enabled
 
@@ -55,7 +56,8 @@ Do not remove these controls to make the dashboard login-free.
 2. Launch the nested Layer 3 lab Flutter app and confirm that it opens directly to the dashboard.
 3. Confirm that no login form or logout bar appears.
 4. Open **More → Settings → Backend connection** in the nested app and verify that a reachable backend URL can be saved.
-5. In local development mode, verify that the nested app can load protected dashboard APIs from a localhost browser.
-6. With Tailscale identity mode enabled, verify access using an allowlisted identity.
-7. Verify that an untrusted remote client is still denied.
-8. Verify that endpoint enrollment and agent telemetry still require their agent credentials.
+5. Start the phone lab backend with `Start-TwinGuardPhoneLab.ps1`; verify that a phone on the same Wi-Fi can load protected dashboard APIs.
+6. Verify that a private client outside the configured management CIDR is denied.
+7. With Tailscale identity mode enabled, verify access using an allowlisted identity.
+8. Verify that an untrusted remote client is still denied.
+9. Verify that endpoint enrollment and agent telemetry still require their agent credentials.
