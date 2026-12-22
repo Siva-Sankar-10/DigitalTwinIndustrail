@@ -142,7 +142,7 @@ The root Flutter application includes:
 - Remote management.
 - Settings, appearance and application manual.
 
-The root Flutter entry point currently opens the application shell directly. A separate project snapshot under `TwinGuard_Edge_L3Lab/` contains an authentication-gate implementation; it is not the same source path as the root Flutter client.
+Both Flutter entry points now open the application shell directly without an interactive login page. The nested `TwinGuard_Edge_L3Lab/` snapshot also removes the session/logout bar and moves backend URL configuration into Settings. Its backend permits local development-browser access only from loopback in development mode, or an allowlisted Tailscale identity when configured; legacy bearer-session support remains available. Endpoint-agent enrollment and per-agent token authentication remain enabled. See [Login-Free Application Access](ACCESS_MODEL.md).
 
 ## 4. Backend API groups
 
