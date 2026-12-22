@@ -47,7 +47,21 @@ Check health:
 Invoke-RestMethod http://127.0.0.1:8765/health
 ```
 
-## 4. Flutter setup
+## 4. Login-free phone lab access
+
+The nested `TwinGuard_Edge_L3Lab` project includes a PowerShell launcher for phone testing:
+
+```powershell
+.\Start-TwinGuardPhoneLab.ps1
+```
+
+The launcher selects an active private IPv4 interface, starts the backend on that host address at port 8765, and passes the detected interface CIDR through `TWINGUARD_MANAGEMENT_CIDRS`. In development mode, the backend accepts operator requests from that configured private subnet without an interactive account login. The phone and host must be on the same trusted Wi-Fi network.
+
+After the backend starts, open **More → Settings → Backend connection** in the nested Flutter app and enter the backend address printed by the launcher (without `/api/v1`). The app checks `/api/v1/auth/status` before saving the address.
+
+This is a development/lab convenience, not production authentication. Do not expose the development backend to untrusted networks. Production remote access should use the configured Tailscale identity allowlist.
+
+## 5. Flutter setup
 
 Open a second PowerShell terminal:
 
