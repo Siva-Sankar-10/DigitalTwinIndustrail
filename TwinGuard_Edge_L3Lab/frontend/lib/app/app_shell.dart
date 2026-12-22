@@ -34,15 +34,10 @@ const _navigationItems = [
 class AppShell extends StatefulWidget {
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
-  final Map<String, dynamic> sessionUser;
-  final VoidCallback onLogout;
-
   const AppShell({
     super.key,
     required this.themeMode,
     required this.onThemeModeChanged,
-    required this.sessionUser,
-    required this.onLogout,
   });
 
   @override
@@ -281,7 +276,7 @@ class _AppShellState extends State<AppShell> {
           );
         }
         return _MoreMenu(
-          role: widget.sessionUser['role']?.toString() ?? 'viewer',
+          role: 'admin',
           onOpen: _openMoreDetail,
         );
     }
@@ -301,17 +296,7 @@ class _AppShellState extends State<AppShell> {
                     selectedIndex: selectedIndex,
                     onSelected: _selectTab,
                   ),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        _SessionBar(
-                          user: widget.sessionUser,
-                          onLogout: widget.onLogout,
-                        ),
-                        Expanded(child: page),
-                      ],
-                    ),
-                  ),
+                  Expanded(child: page),
                 ],
               ),
             ),
@@ -319,17 +304,7 @@ class _AppShellState extends State<AppShell> {
         }
 
         return Scaffold(
-          body: SafeArea(
-            child: Column(
-              children: [
-                _SessionBar(
-                  user: widget.sessionUser,
-                  onLogout: widget.onLogout,
-                ),
-                Expanded(child: page),
-              ],
-            ),
-          ),
+          body: SafeArea(child: page),
           bottomNavigationBar: NavigationBar(
             selectedIndex: selectedIndex,
             labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
@@ -347,52 +322,6 @@ class _AppShellState extends State<AppShell> {
           ),
         );
       },
-    );
-  }
-}
-
-class _SessionBar extends StatelessWidget {
-  final Map<String, dynamic> user;
-  final VoidCallback onLogout;
-
-  const _SessionBar({required this.user, required this.onLogout});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 38,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainer,
-        border: Border(
-          bottom: BorderSide(
-            color: Theme.of(context).colorScheme.outlineVariant,
-          ),
-        ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          Icon(
-            Icons.verified_user_outlined,
-            size: 15,
-            color: Theme.of(context).colorScheme.primary,
-          ),
-          const SizedBox(width: 6),
-          Text(
-            '${user['username'] ?? 'User'} · ${user['role'] ?? 'viewer'}',
-            style: Theme.of(context).textTheme.labelSmall,
-          ),
-          const SizedBox(width: 6),
-          IconButton(
-            tooltip: 'Sign out',
-            onPressed: onLogout,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-            icon: const Icon(Icons.logout_rounded, size: 17),
-          ),
-        ],
-      ),
     );
   }
 }
