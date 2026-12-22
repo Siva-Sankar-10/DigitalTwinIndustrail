@@ -2,6 +2,7 @@ from collections import defaultdict, deque
 import re
 import threading
 import time
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -20,6 +21,32 @@ _WINDOW_SECONDS = 10 * 60
 _MAX_FAILED_ATTEMPTS = 5
 _USERNAME = re.compile(r"^[a-zA-Z0-9_.@-]{3,120}$")
 ROLE_NAMES = {"viewer", "analyst", "network_admin", "admin"}
+
+
+def _is_local_development_browser(request: Request) -> bool:
+    """Allow the local development browser without an interactive user login."""
+    settings = Settings()
+    if settings.app_env.strip().casefold() not in {"development", "dev"}:
+        return False
+
+    client_host = request.client.host if request.client else ""
+    if client_host not in {"127.0.0.1", "::1", "localhost"}:
+        return False
+
+    source = request.headers.get("origin", "").strip()
+    if not source:
+        source = request.headers.get("referer", "").strip()
+    if not source:
+        return False
+
+    try:
+        parsed = urlsplit(source)
+        return (
+            parsed.scheme == "http"
+            and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+        )
+    except ValueError:
+        return False
 
 
 class LoginRequest(BaseModel):
@@ -86,7 +113,17 @@ def require_current_user(
         request.state.current_user = tailscale_user
         return tailscale_user
 
-    if not Settings().auth_secret_key or len(Settings().auth_secret_key.encode("utf-8")) < 32:
+    if _is_local_development_browser(request):
+        local_user = {
+            "sub": "local-development",
+            "username": "Local operator",
+            "role": "admin",
+        }
+        request.state.current_user = local_user
+        return local_user
+
+    settings = Settings()
+    if not settings.auth_secret_key or len(settings.auth_secret_key.encode("utf-8")) < 32:
         raise HTTPException(status_code=503, detail="User authentication is not configured.")
     scheme, separator, token = (authorization or "").partition(" ")
     claims = verify_session_token(token) if separator and scheme.casefold() == "bearer" else None
