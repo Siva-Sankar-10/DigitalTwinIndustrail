@@ -1,4 +1,5 @@
 import asyncio
+import ipaddress
 import logging
 from contextlib import asynccontextmanager
 
@@ -99,33 +100,45 @@ app.include_router(l3_router, dependencies=_authenticated)
 
 
 def _is_local_development_browser(request: Request, access_settings: Settings) -> bool:
-    """Allow the local Flutter development browser without a Tailscale header.
-
-    This exception is restricted to development mode, a loopback TCP client,
-    and a localhost HTTP Origin/Referer. It is not active in production and
-    does not relax authentication for tailnet or public clients.
-    """
+    """Allow loopback browsers and configured lab-subnet clients in development only."""
     if access_settings.app_env.strip().casefold() not in {"development", "dev"}:
         return False
 
     client_host = request.client.host if request.client else ""
-    if client_host not in {"127.0.0.1", "::1", "localhost"}:
-        return False
-
-    source = request.headers.get("origin", "").strip()
-    if not source:
-        source = request.headers.get("referer", "").strip()
-    if not source:
-        return False
-
     try:
-        parsed = urlsplit(source)
-        return (
-            parsed.scheme == "http"
-            and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
-        )
+        client_ip = ipaddress.ip_address(client_host)
     except ValueError:
         return False
+
+    if client_ip.is_loopback:
+        source = request.headers.get("origin", "").strip()
+        if not source:
+            source = request.headers.get("referer", "").strip()
+        if not source:
+            return False
+        try:
+            parsed = urlsplit(source)
+            return (
+                parsed.scheme == "http"
+                and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+            )
+        except ValueError:
+            return False
+
+    if not client_ip.is_private:
+        return False
+
+    for raw_network in access_settings.management_cidrs.split(","):
+        value = raw_network.strip()
+        if not value:
+            continue
+        try:
+            network = ipaddress.ip_network(value, strict=False)
+        except ValueError:
+            continue
+        if client_ip in network:
+            return True
+    return False
 
 
 @app.middleware("http")
