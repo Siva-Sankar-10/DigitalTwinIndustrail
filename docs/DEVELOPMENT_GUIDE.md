@@ -83,7 +83,7 @@ flutter build web --release
 
 The backend serves `frontend/build/web` from the same origin when the release build exists. Restart the backend after producing a new web build.
 
-## 5. Configuration
+## 6. Configuration
 
 The backend reads settings from environment variables and the project-root `.env` file. Relevant settings include:
 
@@ -100,7 +100,7 @@ The backend reads settings from environment variables and the project-root `.env
 
 Keep `.env`, database files and endpoint credentials out of Git. Use `.env.example` for safe placeholders only.
 
-## 6. Backend tests
+## 7. Backend tests
 
 From the repository root:
 
@@ -122,7 +122,7 @@ Useful focused test modules include:
 - `tests/test_network_discovery_scaling.py`
 - `tests/test_system.py`
 
-## 7. Flutter checks
+## 8. Flutter checks
 
 From `frontend/`:
 
@@ -134,7 +134,7 @@ flutter build web --release
 
 A successful analyzer or widget test run does not replace live integration checks. In particular, network switching, endpoint enrollment and remote agent polling require an appropriate test environment.
 
-## 8. Git workflow
+## 9. Git workflow
 
 Before making changes:
 
@@ -158,13 +158,13 @@ The network-specific dashboard filtering change was committed on branch `feature
 
 `3edb948 — Fix dashboard device filtering by connected networks`
 
-## 9. Known troubleshooting note
+## 10. Known troubleshooting note
 
 A local Flutter run on 22 December 2026 reported unresolved package URIs for `http` and `flutter_lints`, and an unresolved `addTearDown` symbol. The installed Flutter and Dart versions were both 3.44.3 / 3.12.2 from `C:\Users\shiva\flutter`, and the package names appeared in the lockfile and generated package configuration. The exact cause had not yet been established.
 
 Do not edit Flutter SDK source files or add arbitrary dependencies as a first response. Capture the full `flutter pub get` output and verify the configured package directories first.
 
-## 10. Operational precautions
+## 11. Operational precautions
 
 - Preserve `data/twinguard.db` when updating source.
 - Preserve the local `.env` file and rotate credentials if they may have been exposed.
