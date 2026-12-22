@@ -99,7 +99,7 @@ app.include_router(monitoring_router, dependencies=_authenticated)
 app.include_router(l3_router, dependencies=_authenticated)
 
 
-def _is_local_development_browser(request: Request, access_settings: Settings) -> bool:
+def _is_local_development_client(request: Request, access_settings: Settings) -> bool:
     """Allow loopback browsers and configured lab-subnet clients in development only."""
     if access_settings.app_env.strip().casefold() not in {"development", "dev"}:
         return False
@@ -174,7 +174,7 @@ async def tailscale_identity_guard(request: Request, call_next):
                     for item in access_settings.tailscale_admin_users.split(",")
                     if item.strip()
                 }
-                local_dev_browser = _is_local_development_browser(
+                local_dev_client = _is_local_development_client(
                     request,
                     access_settings,
                 )
@@ -186,7 +186,7 @@ async def tailscale_identity_guard(request: Request, call_next):
 
                     valid_user_session = verify_session_token(token) is not None
                 if (
-                    not local_dev_browser
+                    not local_dev_client
                     and not valid_user_session
                     and (not identity or identity not in allowed)
                 ):
