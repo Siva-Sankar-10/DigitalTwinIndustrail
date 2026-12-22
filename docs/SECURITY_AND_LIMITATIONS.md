@@ -14,7 +14,7 @@ TwinGuard Edge has separate access-control mechanisms for different actors.
 
 - The backend can optionally trust Tailscale Serve identity headers when `TAILSCALE_TRUST_IDENTITY_HEADERS=true`.
 - The configured `TAILSCALE_ADMIN_USERS` allowlist determines which Tailscale identities are accepted.
-- A local development-browser exception is limited to development mode, loopback clients and localhost HTTP origins/referers.
+- The nested Layer 3 lab backend permits loopback browser access in development mode and private lab-subnet clients listed in `TWINGUARD_MANAGEMENT_CIDRS`; the phone-lab launcher sets this CIDR to the detected local subnet. These exceptions are disabled outside development mode. See [Login-Free Application Access](ACCESS_MODEL.md).
 - Selected management endpoints use `require_admin_access`, which accepts a configured `X-Admin-Key` or an allowlisted Tailscale identity.
 
 The root Flutter entry point currently opens the application shell directly. This does not mean every backend management endpoint is unauthenticated.
