@@ -18,14 +18,23 @@ TwinGuard Edge is a local-first network visibility and security monitoring platf
 - Host interface bandwidth sampling and historical measurements.
 - Flutter web and Android-oriented client support.
 
+## Planned distributed-network expansion
+
+The distributed monitoring, trust-management, Tailscale event delivery, traffic detection and network digital-twin expansion is being designed and delivered in phases. The architecture document is a design baseline, not a claim that those capabilities are already implemented.
+
+- [Distributed Network Intelligence Architecture](docs/DISTRIBUTED_NETWORK_INTELLIGENCE.md)
+
+The planned architecture uses local SQLite for edge resilience and PostgreSQL as the central system of record. Redis, TimescaleDB, Supabase, Firebase and object storage are optional integrations with specific responsibilities; they are not all required at once.
+
 ## Architecture
 
 | Layer | Technology | Responsibility |
 |---|---|---|
 | Client | Flutter / Dart | Dashboard, network views, security views, endpoint tools and settings |
 | API | Python / FastAPI | REST endpoints, discovery orchestration and application services |
-| Data | SQLite / SQLAlchemy | Networks, devices, observations, endpoint snapshots, actions and samples |
-| Endpoint | Python agent | Authenticated endpoint telemetry and allowlisted diagnostic actions |
+| Local data | SQLite / SQLAlchemy | Local inventory, observations, endpoint snapshots, actions and samples |
+| Central data (planned) | PostgreSQL | Multi-site canonical inventory, trust decisions, alerts and audit records |
+| Edge | Python monitoring/endpoint agents | Authenticated telemetry and allowlisted diagnostics |
 | Private connectivity | Tailscale (optional) | Private remote access and identity-aware access when configured |
 
 The primary source directories are:
@@ -45,6 +54,7 @@ The repository also contains a separate `TwinGuard_Edge_L3Lab/` project snapshot
 - [Security model and limitations](docs/SECURITY_AND_LIMITATIONS.md)
 - [Login-free application access model](docs/ACCESS_MODEL.md)
 - [Deployment architecture](docs/architecture.md)
+- [Distributed Network Intelligence Architecture](docs/DISTRIBUTED_NETWORK_INTELLIGENCE.md)
 - [Remote management, sandbox and virtual ports notes](INTEGRATION_NOTES.md)
 - [Enterprise monitoring and security update notes](TwinGuard_Enterprise_Monitoring_Update_Notes.md)
 - [Tailscale mobile setup](TAILSCALE_MOBILE_SETUP.md)
@@ -72,7 +82,7 @@ http://127.0.0.1:8765/health
 In a second PowerShell terminal:
 
 ```powershell
-Set-Location .rontend
+Set-Location .\frontend
 flutter pub get
 flutter analyze
 flutter test
