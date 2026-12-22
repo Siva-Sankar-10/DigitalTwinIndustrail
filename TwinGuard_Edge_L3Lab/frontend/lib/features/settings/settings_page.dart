@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
+import '../../services/api_server_config.dart';
 
 class SettingsPage extends StatefulWidget {
   final ThemeMode themeMode;
@@ -58,6 +61,58 @@ class _SettingsPageState extends State<SettingsPage>
   void dispose() {
     _walkthroughController.dispose();
     super.dispose();
+  }
+
+  Future<void> _configureBackend() async {
+    final controller = TextEditingController(text: ApiServerConfig.baseUrl);
+    try {
+      final enteredUrl = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Backend connection'),
+          content: TextField(
+            controller: controller,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            decoration: const InputDecoration(
+              labelText: 'Backend URL',
+              hintText: 'http://192.168.1.20:8765',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, controller.text),
+              child: const Text('Save and connect'),
+            ),
+          ],
+        ),
+      );
+      if (enteredUrl == null) return;
+
+      final normalized = ApiServerConfig.normalize(enteredUrl);
+      final response = await http
+          .get(Uri.parse('$normalized/auth/status'))
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('Backend returned HTTP ${response.statusCode}.');
+      }
+      await ApiServerConfig.save(normalized);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Backend address saved and reachable.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Backend connection failed: $error')),
+      );
+    } finally {
+      controller.dispose();
+    }
   }
 
   void _openManual() {
@@ -136,6 +191,28 @@ class _SettingsPageState extends State<SettingsPage>
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: colors.onSurfaceVariant,
                       ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              _sectionCard(
+                context,
+                icon: Icons.dns_outlined,
+                title: 'Backend connection',
+                subtitle: 'Configure the FastAPI server used by this device.',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SelectableText(
+                      ApiServerConfig.baseUrl,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 10),
+                    FilledButton.tonalIcon(
+                      onPressed: _configureBackend,
+                      icon: const Icon(Icons.link_rounded),
+                      label: const Text('Change server address'),
                     ),
                   ],
                 ),
