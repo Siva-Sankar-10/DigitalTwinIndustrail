@@ -21,13 +21,16 @@ $networkCandidates = foreach ($network in [System.Net.NetworkInformation.Network
         $candidate = $unicast.Address.ToString()
         if (Test-PrivateIPv4 $candidate) {
             $priority = if ($network.NetworkInterfaceType -eq 'Wireless80211') { 0 } else { 1 }
-            [PSCustomObject]@{ Address = $candidate; Priority = $priority }
+            [PSCustomObject]@{ Address = $candidate; PrefixLength = $unicast.PrefixLength; Priority = $priority }
         }
     }
 }
-$labAddress = $networkCandidates |
+$labNetwork = $networkCandidates |
     Sort-Object Priority |
-    Select-Object -First 1 -ExpandProperty Address
+    Select-Object -First 1
+
+$labAddress = $labNetwork.Address
+$managementCidr = "$labAddress/$($labNetwork.PrefixLength)"
 
 if (-not $labAddress -or -not (Test-PrivateIPv4 $labAddress)) {
     throw 'No private IPv4 address was found on the default network route. Connect the host to the lab Wi-Fi and try again.'
@@ -77,13 +80,19 @@ $logsPath = Join-Path $projectRoot 'logs'
 New-Item -ItemType Directory -Path $logsPath -Force | Out-Null
 $stdoutPath = Join-Path $logsPath 'phone-backend.log'
 $stderrPath = Join-Path $logsPath 'phone-backend-error.log'
-$process = Start-Process -FilePath $pythonPath `
-    -ArgumentList @('-m', 'uvicorn', 'app.main:app', '--host', $labAddress, '--port', "$port") `
-    -WorkingDirectory $projectRoot `
-    -WindowStyle Hidden `
-    -RedirectStandardOutput $stdoutPath `
-    -RedirectStandardError $stderrPath `
-    -PassThru
+$previousManagementCidrs = $env:TWINGUARD_MANAGEMENT_CIDRS
+$env:TWINGUARD_MANAGEMENT_CIDRS = $managementCidr
+try {
+    $process = Start-Process -FilePath $pythonPath `
+        -ArgumentList @('-m', 'uvicorn', 'app.main:app', '--host', $labAddress, '--port', "$port") `
+        -WorkingDirectory $projectRoot `
+        -WindowStyle Hidden `
+        -RedirectStandardOutput $stdoutPath `
+        -RedirectStandardError $stderrPath `
+        -PassThru
+} finally {
+    $env:TWINGUARD_MANAGEMENT_CIDRS = $previousManagementCidrs
+}
 
 for ($attempt = 0; $attempt -lt 30; $attempt++) {
     Start-Sleep -Seconds 1
@@ -92,7 +101,7 @@ for ($attempt = 0; $attempt -lt 30; $attempt++) {
         $apiInfo = Join-Path $logsPath 'phone-connection.txt'
         Set-Content -Path $apiInfo -Value "TwinGuard phone backend: $phoneApiUrl`r`nPhone and host must use the same private Wi-Fi network."
         Write-Host "TwinGuard backend started for your phone: $phoneApiUrl"
-        Write-Host 'Enter the base address (without /api/v1) on the app sign-in page.'
+        Write-Host 'Enter the base address (without /api/v1) in More > Settings > Backend connection.'
         exit 0
     } catch {
         if ($process.HasExited) { break }
