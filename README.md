@@ -43,6 +43,7 @@ The repository also contains a separate `TwinGuard_Edge_L3Lab/` project snapshot
 - [API reference](docs/API_REFERENCE.md)
 - [Development and local setup](docs/DEVELOPMENT_GUIDE.md)
 - [Security model and limitations](docs/SECURITY_AND_LIMITATIONS.md)
+- [Login-free application access model](docs/ACCESS_MODEL.md)
 - [Deployment architecture](docs/architecture.md)
 - [Remote management, sandbox and virtual ports notes](INTEGRATION_NOTES.md)
 - [Enterprise monitoring and security update notes](TwinGuard_Enterprise_Monitoring_Update_Notes.md)
