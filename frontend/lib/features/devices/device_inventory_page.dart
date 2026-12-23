@@ -228,7 +228,6 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
   @override
   Widget build(BuildContext context) {
     final candidate = _selectedNetwork;
-    final selectedRecord = _selectedNetworkRecord;
     final isHistorical = false;
     final devices = _filteredDevices;
 
