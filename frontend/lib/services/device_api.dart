@@ -360,6 +360,20 @@ class DeviceApiClient {
         .toList();
   }
 
+  Future<DeviceRecord> updateDeviceTrust({
+    required String deviceId,
+    required String trustState,
+  }) async {
+    final response = await _client
+        .patch(
+          _uri('/devices/$deviceId/trust'),
+          headers: _headers,
+          body: jsonEncode({'trust_state': trustState}),
+        )
+        .timeout(timeout);
+    return DeviceRecord.fromJson(_decode(response) as Map<String, dynamic>);
+  }
+
   Future<Map<String, dynamic>> checkMonitoringConnection() async {
     final response = await _client
         .post(_uri('/discovery/connection-check'), headers: _headers)
