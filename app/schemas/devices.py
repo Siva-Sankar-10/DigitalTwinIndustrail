@@ -110,3 +110,7 @@ class DeviceRegistrationResponse(BaseModel):
     created: bool
     message: str
     device: DeviceRead
+
+
+class DeviceTrustUpdate(BaseModel):
+    trust_state: str = Field(pattern="^(trusted|untrusted)$")

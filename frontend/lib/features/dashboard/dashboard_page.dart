@@ -17,7 +17,6 @@ class _DashboardPageState extends State<DashboardPage> {
   final DeviceApiClient _deviceApi = DeviceApiClient();
   final SecurityApiClient _securityApi = SecurityApiClient();
   Timer? _timer;
-  List<NetworkRecord> _networks = [];
   List<DeviceRecord> _devices = [];
   int _threatCount = 0;
   bool _loading = true;
@@ -54,33 +53,41 @@ class _DashboardPageState extends State<DashboardPage> {
 
     try {
       final results = await Future.wait([
+        _deviceApi.listLocalNetworks(),
         _deviceApi.listNetworks(),
         _securityApi.getFindings(),
       ]);
 
       if (!mounted) return;
 
-      final networks = results[0] as List<NetworkRecord>;
-      final security = results[1] as SecurityFindingsResponse;
+      final candidates = results[0] as List<LocalNetworkCandidate>;
+      final networks = results[1] as List<NetworkRecord>;
+      final security = results[2] as SecurityFindingsResponse;
+      final current = candidates.where((item) => item.isUp).toList();
 
-      // Only networks currently detected by the backend are eligible.
-      final connectedNetworks = networks
-          .where((network) => network.connectedNow)
-          .toList();
+      NetworkRecord? selectedNetwork;
+      if (current.length == 1) {
+        final candidate = current.single;
+        final identityMatches = networks
+            .where((item) => item.connectedNow && item.identityKey == candidate.identityKey)
+            .toList();
+        if (identityMatches.length == 1) {
+          selectedNetwork = identityMatches.single;
+        } else if (identityMatches.isEmpty) {
+          final cidrMatches = networks
+              .where((item) => item.connectedNow && item.cidr == candidate.cidr)
+              .toList();
+          if (cidrMatches.length == 1) selectedNetwork = cidrMatches.single;
+        }
+      }
 
-      // Fetch devices separately for each currently connected network.
-      final deviceGroups = await Future.wait(
-        connectedNetworks.map(
-          (network) => _deviceApi.listDevices(networkId: network.id),
-        ),
-      );
-
-      final devices = deviceGroups.expand((group) => group).toList();
+      final devices = selectedNetwork == null
+          ? <DeviceRecord>[]
+          : await _deviceApi.listDevices(networkId: selectedNetwork.id);
 
       if (!mounted) return;
 
       setState(() {
-        _networks = networks;
         _devices = devices;
         _threatCount = security.findings.length;
         _updatedAt = DateTime.now();
@@ -105,7 +112,7 @@ class _DashboardPageState extends State<DashboardPage> {
     return PageFrame(
       title: 'Network Overview',
       subtitle:
-          'Live inventory from your discovered networks and enrolled endpoints.',
+          'Live inventory from the currently monitored network and enrolled endpoints.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -171,15 +178,6 @@ class _DashboardPageState extends State<DashboardPage> {
                     SizedBox(
                       width: width,
                       child: _MetricCard(
-                        title: 'Known networks',
-                        value: '${_networks.length}',
-                        detail: 'Networks in local inventory',
-                        icon: Icons.hub_rounded,
-                      ),
-                    ),
-                    SizedBox(
-                      width: width,
-                      child: _MetricCard(
                         title: 'Security findings',
                         value: '$_threatCount',
                         detail: _threatCount == 0
@@ -194,7 +192,7 @@ class _DashboardPageState extends State<DashboardPage> {
             ),
             SizedBox(height: 25),
             Text(
-              'Discovered network devices',
+              'Discovered devices',
               style: TextStyle(
                 color: Theme.of(context).colorScheme.onSurface,
                 fontSize: 17,
@@ -340,9 +338,6 @@ class _DashboardPageState extends State<DashboardPage> {
         .whereType<String>()
         .toSet()
         .toList();
-    final network = _networks
-        .where((item) => item.id == device.networkId)
-        .firstOrNull;
     final statusColor = device.status.toLowerCase() == 'active'
         ? Color(0xFF57C99A)
         : Theme.of(context).colorScheme.onSurfaceVariant;
@@ -391,7 +386,7 @@ class _DashboardPageState extends State<DashboardPage> {
                     ),
                   ),
                 Text(
-                  'Network: ${network?.name ?? 'Not linked'} · Type: ${device.deviceType}',
+                  'Type: ${device.deviceType}',
                   style: TextStyle(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                     fontSize: 10,
@@ -411,13 +406,6 @@ class _DashboardPageState extends State<DashboardPage> {
         ],
       ),
     );
-  }
-}
-
-extension _FirstOrNull<T> on Iterable<T> {
-  T? get firstOrNull {
-    final iterator = this.iterator;
-    return iterator.moveNext() ? iterator.current : null;
   }
 }
 

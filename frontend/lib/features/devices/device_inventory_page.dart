@@ -26,8 +26,6 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
 
   String? _selectedInterface;
   String? _selectedNetworkId;
-  String? _lastDetectedCurrentNetworkId;
-  bool _hasLoadedOnce = false;
   String _statusFilter = 'all';
 
   bool _loading = true;
@@ -94,28 +92,20 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
 
       NetworkRecord? currentNetwork;
       if (candidate != null) {
-        currentNetwork = networks
-            .where((item) => item.connectedNow)
-            .where((item) => item.identityKey == candidate.identityKey)
-            .firstOrNull;
-        currentNetwork ??= networks
-            .where((item) => item.connectedNow)
-            .where((item) => item.cidr == candidate.cidr)
-            .firstOrNull;
-        currentNetwork ??= networks
-            .where((item) => item.connectedNow)
-            .firstOrNull;
+        final identityMatches = networks
+            .where((item) => item.connectedNow && item.identityKey == candidate.identityKey)
+            .toList();
+        if (identityMatches.length == 1) {
+          currentNetwork = identityMatches.single;
+        } else if (identityMatches.isEmpty) {
+          final cidrMatches = networks
+              .where((item) => item.connectedNow && item.cidr == candidate.cidr)
+              .toList();
+          if (cidrMatches.length == 1) currentNetwork = cidrMatches.single;
+        }
       }
 
-      var selectedNetworkId = _selectedNetworkId;
-      final selectedStillExists = networks.any(
-        (item) => item.id == selectedNetworkId,
-      );
-      final connectionChanged =
-          _hasLoadedOnce && currentNetwork?.id != _lastDetectedCurrentNetworkId;
-      if (!selectedStillExists || !_hasLoadedOnce || connectionChanged) {
-        selectedNetworkId = currentNetwork?.id;
-      }
+      final selectedNetworkId = currentNetwork?.id;
 
       final selectedRecord = networks
           .where((item) => item.id == selectedNetworkId)
@@ -130,8 +120,6 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
         _localNetworks = localNetworks;
         _selectedInterface = selected;
         _selectedNetworkId = selectedNetworkId;
-        _lastDetectedCurrentNetworkId = currentNetwork?.id;
-        _hasLoadedOnce = true;
         _devices = devices;
         _loading = false;
       });
@@ -216,6 +204,21 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
     }
   }
 
+  Future<void> _toggleTrust(DeviceRecord device) async {
+    final nextState = device.trustState.toLowerCase() == 'trusted'
+        ? 'untrusted'
+        : 'trusted';
+    try {
+      await _api.updateDeviceTrust(deviceId: device.id, trustState: nextState);
+      await _loadData();
+      if (mounted) {
+        _showMessage('Device trust updated to $nextState.');
+      }
+    } catch (error) {
+      if (mounted) _showMessage('Could not update device trust: $error');
+    }
+  }
+
   void _showMessage(String message) {
     ScaffoldMessenger.of(
       context,
@@ -225,14 +228,12 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
   @override
   Widget build(BuildContext context) {
     final candidate = _selectedNetwork;
-    final selectedRecord = _selectedNetworkRecord;
-    final isHistorical = selectedRecord != null && !selectedRecord.connectedNow;
     final devices = _filteredDevices;
 
     return PageFrame(
       title: 'Network Discovery',
       subtitle:
-          'Automatically discover and monitor your local network. ${_networks.length} saved networks.',
+          'Discover and manage devices on the currently connected network.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -250,38 +251,6 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
             },
           ),
           SizedBox(height: 14),
-          _SavedNetworkSelector(
-            networks: _networks,
-            selectedNetworkId: _selectedNetworkId,
-            onChanged: (value) async {
-              setState(() {
-                _selectedNetworkId = value;
-                _statusFilter = 'all';
-                _lastScan = null;
-                _loading = true;
-              });
-              try {
-                final devices = value == null
-                    ? <DeviceRecord>[]
-                    : await _api.listDevices(networkId: value);
-                if (!mounted) return;
-                setState(() {
-                  _devices = devices;
-                  _loading = false;
-                });
-              } catch (error) {
-                if (!mounted) return;
-                setState(() {
-                  _error = error.toString();
-                  _loading = false;
-                });
-              }
-            },
-          ),
-          if (selectedRecord != null) ...[
-            SizedBox(height: 10),
-            _NetworkHistoryDetails(network: selectedRecord),
-          ],
           SizedBox(height: 14),
           Wrap(
             spacing: 10,
@@ -297,8 +266,7 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
                     _scanning ||
                         _loading ||
                         candidate == null ||
-                        !candidate.scanEligible ||
-                        isHistorical
+                        !candidate.scanEligible
                     ? null
                     : _startScan,
                 icon: _scanning
@@ -321,7 +289,7 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
               message: _error!,
               onRetry: _loadData,
             ),
-          if (candidate != null && !isHistorical) ...[
+          if (candidate != null) ...[
             _InterfaceDetails(candidate: candidate),
             SizedBox(height: 20),
           ],
@@ -329,9 +297,7 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
           if (_lastScan != null) _ScanSummary(result: _lastScan!),
           SizedBox(height: 20),
           Text(
-            isHistorical
-                ? 'Previously Discovered Devices'
-                : 'Devices on Current Network',
+            'Devices on Current Network',
             style: TextStyle(
               color: Theme.of(context).colorScheme.onSurface,
               fontSize: 18,
@@ -346,22 +312,7 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
                 labelText: 'Filter by lifecycle status',
                 filled: true,
               ),
-              items: isHistorical
-                  ? [
-                      DropdownMenuItem(
-                        value: 'all',
-                        child: Text('All last-known statuses'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'active',
-                        child: Text('Last seen active'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'cached',
-                        child: Text('Last seen cached'),
-                      ),
-                    ]
-                  : [
+              items: [
                       DropdownMenuItem(
                         value: 'all',
                         child: Text('Active and cached'),
@@ -409,7 +360,10 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
             ...devices.map(
               (device) => Padding(
                 padding: EdgeInsets.only(bottom: 12),
-                child: _DeviceCard(device: device, historical: isHistorical),
+                child: _DeviceCard(
+                  device: device,
+                  onTrustChanged: _toggleTrust,
+                ),
               ),
             ),
           ],
@@ -423,96 +377,6 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
               fontSize: 11,
               height: 1.5,
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SavedNetworkSelector extends StatelessWidget {
-  final List<NetworkRecord> networks;
-  final String? selectedNetworkId;
-  final ValueChanged<String?> onChanged;
-
-  const _SavedNetworkSelector({
-    required this.networks,
-    required this.selectedNetworkId,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final selectedExists = networks.any((item) => item.id == selectedNetworkId);
-    return DropdownButtonFormField<String>(
-      initialValue: selectedExists ? selectedNetworkId : null,
-      isExpanded: true,
-      decoration: InputDecoration(
-        labelText: 'Current network or previous network history',
-        helperText: 'Choose a saved network to view its last scanned devices.',
-        filled: true,
-      ),
-      items: networks.map((network) {
-        final state = network.connectedNow ? 'CONNECTED' : 'LAST SCANNED';
-        final label =
-            '${network.name} · ${network.cidr ?? 'Subnet unknown'} · $state';
-        return DropdownMenuItem<String>(
-          value: network.id,
-          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-        );
-      }).toList(),
-      onChanged: onChanged,
-    );
-  }
-}
-
-class _NetworkHistoryDetails extends StatelessWidget {
-  final NetworkRecord network;
-
-  const _NetworkHistoryDetails({required this.network});
-
-  @override
-  Widget build(BuildContext context) {
-    final scannedAt =
-        network.lastScanAt?.toLocal().toString() ??
-        'No completed scan recorded';
-    final state = network.connectedNow
-        ? 'Connected now'
-        : 'Previous network · historical view';
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            state,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurface,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          SizedBox(height: 8),
-          _InfoLine(label: 'Last scan', value: scannedAt),
-          SizedBox(height: 6),
-          _InfoLine(
-            label: 'Scan interface',
-            value: network.lastScanInterface ?? 'Not recorded',
-          ),
-          SizedBox(height: 6),
-          _InfoLine(
-            label: 'Devices in last scan',
-            value: network.lastScanDeviceCount?.toString() ?? 'Not recorded',
-          ),
-          SizedBox(height: 6),
-          _InfoLine(
-            label: 'Scan status',
-            value: network.lastScanStatus ?? 'Not recorded',
           ),
         ],
       ),
@@ -910,9 +774,12 @@ class _StatusPanel extends StatelessWidget {
 
 class _DeviceCard extends StatelessWidget {
   final DeviceRecord device;
-  final bool historical;
+  final ValueChanged<DeviceRecord> onTrustChanged;
 
-  const _DeviceCard({required this.device, this.historical = false});
+  const _DeviceCard({
+    required this.device,
+    required this.onTrustChanged,
+  });
 
   Color _statusColor(BuildContext context) {
     switch (device.status.toLowerCase()) {
@@ -985,7 +852,6 @@ class _DeviceCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
-                  historical
                       ? 'LAST SEEN ${device.status.toUpperCase()}'
                       : device.status.toUpperCase(),
                   style: TextStyle(
@@ -1008,7 +874,27 @@ class _DeviceCard extends StatelessWidget {
             value: primaryInterface?.macAddress ?? 'Unavailable',
           ),
           SizedBox(height: 8),
-          _InfoLine(label: 'Trust', value: device.trustState),
+          Row(
+            children: [
+              Expanded(
+                child: _InfoLine(label: 'Trust', value: device.trustState),
+              ),
+              OutlinedButton.icon(
+                  onPressed: () => onTrustChanged(device),
+                  icon: Icon(
+                    device.trustState.toLowerCase() == 'trusted'
+                        ? Icons.lock_open_rounded
+                        : Icons.verified_user_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    device.trustState.toLowerCase() == 'trusted'
+                        ? 'Untrust'
+                        : 'Trust',
+                  ),
+                ),
+            ],
+          ),
           SizedBox(height: 8),
           _InfoLine(
             label: 'Last seen',

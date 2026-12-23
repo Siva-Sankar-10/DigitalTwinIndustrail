@@ -8,6 +8,7 @@ from app.schemas.devices import (
     DeviceObservationRead,
     DeviceRead,
     DeviceRegistrationResponse,
+    DeviceTrustUpdate,
     NetworkCreate,
     NetworkRead,
 )
@@ -120,6 +121,21 @@ def reconcile_device_status(
     except Exception:
         db.rollback()
         raise
+
+
+@router.patch("/devices/{device_id}/trust", response_model=DeviceRead)
+def update_device_trust(
+    device_id: str,
+    payload: DeviceTrustUpdate,
+    db: Session = Depends(get_db),
+):
+    device = db.get(Device, device_id)
+    if device is None:
+        raise HTTPException(status_code=404, detail="Device not found")
+    device.trust_state = payload.trust_state
+    db.commit()
+    db.refresh(device)
+    return device
 
 
 @router.get("/devices/{device_id}", response_model=DeviceRead)

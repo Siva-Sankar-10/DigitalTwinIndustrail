@@ -52,25 +52,21 @@ class _TopologyPageState extends State<TopologyPage> {
       final candidates = results[1] as List<LocalNetworkCandidate>;
 
       String? selectedId;
-
-      for (final candidate in candidates) {
-        if (!candidate.scanEligible || !candidate.isUp) {
-          continue;
-        }
-
-        for (final network in networks) {
-          if (network.cidr == candidate.cidr) {
-            selectedId = network.id;
-            break;
-          }
-        }
-
-        if (selectedId != null) {
-          break;
+      final activeCandidates = candidates.where((item) => item.isUp).toList();
+      if (activeCandidates.length == 1) {
+        final candidate = activeCandidates.single;
+        final identityMatches = networks.where(
+          (item) => item.connectedNow && item.identityKey == candidate.identityKey,
+        ).toList();
+        if (identityMatches.length == 1) {
+          selectedId = identityMatches.single.id;
+        } else if (identityMatches.isEmpty) {
+          final cidrMatches = networks.where(
+            (item) => item.connectedNow && item.cidr == candidate.cidr,
+          ).toList();
+          if (cidrMatches.length == 1) selectedId = cidrMatches.single.id;
         }
       }
-
-      selectedId ??= networks.isNotEmpty ? networks.first.id : null;
 
       NetworkTopology? topology;
 
@@ -128,35 +124,6 @@ class _TopologyPageState extends State<TopologyPage> {
     }
   }
 
-  Future<void> _selectNetwork(String? networkId) async {
-    if (networkId == null) return;
-
-    setState(() {
-      _selectedNetworkId = networkId;
-      _loading = true;
-      _error = null;
-      _topology = null;
-    });
-
-    try {
-      final topology = await _api.getTopology(networkId);
-
-      if (!mounted) return;
-
-      setState(() {
-        _topology = topology;
-        _loading = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-
-      setState(() {
-        _error = error.toString();
-        _loading = false;
-      });
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return PageFrame(
@@ -166,8 +133,6 @@ class _TopologyPageState extends State<TopologyPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildNetworkSelector(),
-          SizedBox(height: 18),
           if (_loading)
             Center(
               child: Padding(
@@ -188,93 +153,10 @@ class _TopologyPageState extends State<TopologyPage> {
     );
   }
 
-  Widget _buildNetworkSelector() {
-    return Container(
-      padding: EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'SELECT NETWORK',
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.2,
-            ),
-          ),
-          SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  initialValue: _selectedNetworkId,
-                  isExpanded: true,
-                  dropdownColor: Theme.of(context).colorScheme.surfaceContainer,
-                  decoration: InputDecoration(
-                    filled: true,
-                    fillColor: Theme.of(
-                      context,
-                    ).colorScheme.surfaceContainerHighest,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(
-                        color: Theme.of(context).colorScheme.outlineVariant,
-                      ),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(
-                        color: Theme.of(context).colorScheme.outlineVariant,
-                      ),
-                    ),
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                  ),
-                  hint: Text('Choose a network'),
-                  items: _networks.map((network) {
-                    return DropdownMenuItem<String>(
-                      value: network.id,
-                      child: Text(
-                        '${network.name} (${network.cidr ?? "No CIDR"})',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    );
-                  }).toList(),
-                  onChanged: _selectNetwork,
-                ),
-              ),
-              SizedBox(width: 10),
-              IconButton.filled(
-                onPressed: _loading || _refreshing ? null : _refreshTopology,
-                icon: _refreshing
-                    ? SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Icon(Icons.refresh_rounded),
-                tooltip: 'Refresh topology',
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildTopologyContent() {
     final topology = _topology!;
 
     // Only show devices that the backend currently marks as active.
-    // The network node remains visible even when no active devices exist.
     final activeDevices = topology.nodes
         .where(
           (node) =>
@@ -283,13 +165,13 @@ class _TopologyPageState extends State<TopologyPage> {
         )
         .toList();
 
-    final visibleNodes = topology.nodes
-        .where(
-          (node) =>
-              node.type == 'network' ||
-              node.status.trim().toLowerCase() == 'active',
-        )
+    // Keep the current network as the graph root so active-device
+    // relationships remain visible. Historical device nodes are excluded.
+    final networkNodes = topology.nodes
+        .where((node) => node.type == 'network')
+        .take(1)
         .toList();
+    final visibleNodes = [...networkNodes, ...activeDevices];
 
     final visibleNodeIds = visibleNodes.map((node) => node.id).toSet();
 
@@ -561,16 +443,6 @@ class _TopologyPageState extends State<TopologyPage> {
                   SizedBox(height: 3),
                   Text(
                     'Vendor: ${node.vendor}',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-                if (node.trustState != null) ...[
-                  SizedBox(height: 3),
-                  Text(
-                    'Trust: ${node.trustState}',
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                       fontSize: 11,
