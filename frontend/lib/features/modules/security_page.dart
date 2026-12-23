@@ -481,11 +481,6 @@ class _FindingCard extends StatelessWidget {
           SizedBox(height: 14),
           _detail(context, 'Affected device', finding.hostname),
           _detail(context, 'Network IP', ips),
-          _detail(
-            context,
-            'Network',
-            finding.networkName ?? 'Network association unavailable',
-          ),
           _detail(context, 'Associated process ID', finding.pid.toString()),
           _detail(
             context,
