@@ -26,7 +26,6 @@ class _NetworkMonitoringPageState extends State<NetworkMonitoringPage> {
   final DeviceApiClient _api = DeviceApiClient();
   final http.Client _http = http.Client();
   List<LocalNetworkCandidate> _interfaces = [];
-  List<NetworkRecord> _networks = [];
   final List<_BandwidthSample> _samples = [];
   Timer? _sampleTimer;
   bool _loading = true;
@@ -69,14 +68,10 @@ class _NetworkMonitoringPageState extends State<NetworkMonitoringPage> {
       });
     }
     try {
-      final results = await Future.wait([
-        _api.listLocalNetworks(),
-        _api.listNetworks(),
-      ]);
+      final interfaces = await _api.listLocalNetworks();
       if (!mounted) return;
       setState(() {
-        _interfaces = results[0] as List<LocalNetworkCandidate>;
-        _networks = results[1] as List<NetworkRecord>;
+        _interfaces = interfaces;
         _loading = false;
       });
     } catch (error) {
@@ -235,19 +230,7 @@ class _NetworkMonitoringPageState extends State<NetworkMonitoringPage> {
             'No eligible physical LAN interfaces were detected. Check that the computer is connected to a private Wi-Fi or Ethernet network.',
           ),
         ..._interfaces.map(_interfaceCard),
-        const SizedBox(height: 20),
-        Text(
-          'Known discovered networks',
-          style: Theme.of(
-            context,
-          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 10),
-        if (_networks.isEmpty && !_loading)
-          _notice(
-            'No network records are stored yet. Run a discovery scan from an eligible interface.',
-          ),
-        ..._networks.map((network) => _networkCard(network)),
+
       ],
     ),
   );
@@ -526,42 +509,6 @@ class _NetworkMonitoringPageState extends State<NetworkMonitoringPage> {
                   ? 'Scan network'
                   : 'Not eligible',
             ),
-          ),
-        ),
-      ],
-    ),
-  );
-
-  Widget _networkCard(NetworkRecord network) => Container(
-    margin: const EdgeInsets.only(bottom: 9),
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainer,
-      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Row(
-      children: [
-        Icon(
-          Icons.router_rounded,
-          color: Theme.of(context).colorScheme.primary,
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                network.name,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              Text(
-                '${network.cidr ?? 'CIDR unavailable'} · Gateway ${network.gatewayIp ?? 'unknown'}',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
           ),
         ),
       ],
