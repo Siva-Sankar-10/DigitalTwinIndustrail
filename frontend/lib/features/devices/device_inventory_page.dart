@@ -228,7 +228,6 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
   @override
   Widget build(BuildContext context) {
     final candidate = _selectedNetwork;
-    final isHistorical = false;
     final devices = _filteredDevices;
 
     return PageFrame(
@@ -267,8 +266,7 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
                     _scanning ||
                         _loading ||
                         candidate == null ||
-                        !candidate.scanEligible ||
-                        isHistorical
+                        !candidate.scanEligible
                     ? null
                     : _startScan,
                 icon: _scanning
@@ -291,7 +289,7 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
               message: _error!,
               onRetry: _loadData,
             ),
-          if (candidate != null && !isHistorical) ...[
+          if (candidate != null) ...[
             _InterfaceDetails(candidate: candidate),
             SizedBox(height: 20),
           ],
@@ -299,9 +297,7 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
           if (_lastScan != null) _ScanSummary(result: _lastScan!),
           SizedBox(height: 20),
           Text(
-            isHistorical
-                ? 'Previously Discovered Devices'
-                : 'Devices on Current Network',
+            'Devices on Current Network',
             style: TextStyle(
               color: Theme.of(context).colorScheme.onSurface,
               fontSize: 18,
@@ -316,22 +312,7 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
                 labelText: 'Filter by lifecycle status',
                 filled: true,
               ),
-              items: isHistorical
-                  ? [
-                      DropdownMenuItem(
-                        value: 'all',
-                        child: Text('All last-known statuses'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'active',
-                        child: Text('Last seen active'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'cached',
-                        child: Text('Last seen cached'),
-                      ),
-                    ]
-                  : [
+              items: [
                       DropdownMenuItem(
                         value: 'all',
                         child: Text('Active and cached'),
@@ -379,7 +360,10 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
             ...devices.map(
               (device) => Padding(
                 padding: EdgeInsets.only(bottom: 12),
-                child: _DeviceCard(\n                  device: device,\n                  historical: isHistorical,\n                  onTrustChanged: _toggleTrust,\n                ),
+                child: _DeviceCard(
+                  device: device,
+                  onTrustChanged: _toggleTrust,
+                ),
               ),
             ),
           ],
@@ -790,10 +774,12 @@ class _StatusPanel extends StatelessWidget {
 
 class _DeviceCard extends StatelessWidget {
   final DeviceRecord device;
-  final bool historical;
   final ValueChanged<DeviceRecord> onTrustChanged;
 
-  const _DeviceCard({\n    required this.device,\n    required this.onTrustChanged,\n    this.historical = false,\n  });
+  const _DeviceCard({
+    required this.device,
+    required this.onTrustChanged,
+  });
 
   Color _statusColor(BuildContext context) {
     switch (device.status.toLowerCase()) {
@@ -866,7 +852,6 @@ class _DeviceCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
-                  historical
                       ? 'LAST SEEN ${device.status.toUpperCase()}'
                       : device.status.toUpperCase(),
                   style: TextStyle(
@@ -889,7 +874,28 @@ class _DeviceCard extends StatelessWidget {
             value: primaryInterface?.macAddress ?? 'Unavailable',
           ),
           SizedBox(height: 8),
-          Row(\n            children: [\n              Expanded(\n                child: _InfoLine(label: 'Trust', value: device.trustState),\n              ),\n              if (!historical)\n                OutlinedButton.icon(\n                  onPressed: () => onTrustChanged(device),\n                  icon: Icon(\n                    device.trustState.toLowerCase() == 'trusted'\n                        ? Icons.lock_open_rounded\n                        : Icons.verified_user_outlined,\n                    size: 16,\n                  ),\n                  label: Text(\n                    device.trustState.toLowerCase() == 'trusted'\n                        ? 'Untrust'\n                        : 'Trust',\n                  ),\n                ),\n            ],\n          ),\n          SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _InfoLine(label: 'Trust', value: device.trustState),
+              ),
+              OutlinedButton.icon(
+                  onPressed: () => onTrustChanged(device),
+                  icon: Icon(
+                    device.trustState.toLowerCase() == 'trusted'
+                        ? Icons.lock_open_rounded
+                        : Icons.verified_user_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    device.trustState.toLowerCase() == 'trusted'
+                        ? 'Untrust'
+                        : 'Trust',
+                  ),
+                ),
+            ],
+          ),
+          SizedBox(height: 8),
           _InfoLine(
             label: 'Last seen',
             value: device.lastSeenAt?.toLocal().toString() ?? 'Unknown',
