@@ -443,16 +443,6 @@ class _TopologyPageState extends State<TopologyPage> {
                     ),
                   ),
                 ],
-                if (node.trustState != null) ...[
-                  SizedBox(height: 3),
-                  Text(
-                    'Trust: ${node.trustState}',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
