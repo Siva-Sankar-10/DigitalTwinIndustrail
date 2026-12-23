@@ -216,6 +216,21 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
     }
   }
 
+  Future<void> _toggleTrust(DeviceRecord device) async {
+    final nextState = device.trustState.toLowerCase() == 'trusted'
+        ? 'untrusted'
+        : 'trusted';
+    try {
+      await _api.updateDeviceTrust(deviceId: device.id, trustState: nextState);
+      await _loadData();
+      if (mounted) {
+        _showMessage('Device trust updated to $nextState.');
+      }
+    } catch (error) {
+      if (mounted) _showMessage('Could not update device trust: $error');
+    }
+  }
+
   void _showMessage(String message) {
     ScaffoldMessenger.of(
       context,
@@ -409,7 +424,7 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
             ...devices.map(
               (device) => Padding(
                 padding: EdgeInsets.only(bottom: 12),
-                child: _DeviceCard(device: device, historical: isHistorical),
+                child: _DeviceCard(\n                  device: device,\n                  historical: isHistorical,\n                  onTrustChanged: _toggleTrust,\n                ),
               ),
             ),
           ],
@@ -911,8 +926,9 @@ class _StatusPanel extends StatelessWidget {
 class _DeviceCard extends StatelessWidget {
   final DeviceRecord device;
   final bool historical;
+  final ValueChanged<DeviceRecord> onTrustChanged;
 
-  const _DeviceCard({required this.device, this.historical = false});
+  const _DeviceCard({\n    required this.device,\n    required this.onTrustChanged,\n    this.historical = false,\n  });
 
   Color _statusColor(BuildContext context) {
     switch (device.status.toLowerCase()) {
@@ -1008,8 +1024,7 @@ class _DeviceCard extends StatelessWidget {
             value: primaryInterface?.macAddress ?? 'Unavailable',
           ),
           SizedBox(height: 8),
-          _InfoLine(label: 'Trust', value: device.trustState),
-          SizedBox(height: 8),
+          Row(\n            children: [\n              Expanded(\n                child: _InfoLine(label: 'Trust', value: device.trustState),\n              ),\n              if (!historical)\n                OutlinedButton.icon(\n                  onPressed: () => onTrustChanged(device),\n                  icon: Icon(\n                    device.trustState.toLowerCase() == 'trusted'\n                        ? Icons.lock_open_rounded\n                        : Icons.verified_user_outlined,\n                    size: 16,\n                  ),\n                  label: Text(\n                    device.trustState.toLowerCase() == 'trusted'\n                        ? 'Untrust'\n                        : 'Trust',\n                  ),\n                ),\n            ],\n          ),\n          SizedBox(height: 8),
           _InfoLine(
             label: 'Last seen',
             value: device.lastSeenAt?.toLocal().toString() ?? 'Unknown',
