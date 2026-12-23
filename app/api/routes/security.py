@@ -27,7 +27,7 @@ def list_security_findings(db: Session = Depends(get_db)):
         item.agent_id: item
         for item in db.query(EndpointSnapshot).all()
     }
-    devices = db.query(Device).options(
+    devices = db.query(Device).filter(Device.status == "active").options(
         joinedload(Device.interfaces), joinedload(Device.network)
     ).all()
     devices_by_hostname = {
@@ -90,7 +90,7 @@ def list_risk_assessments(db: Session = Depends(get_db)):
     }
 
     findings_by_host: dict[str, list[dict]] = {}
-    devices = db.query(Device).options(
+    devices = db.query(Device).filter(Device.status == "active").options(
         joinedload(Device.interfaces), joinedload(Device.network)
     ).all()
     for agent in agents:
