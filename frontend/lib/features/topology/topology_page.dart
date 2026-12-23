@@ -165,7 +165,13 @@ class _TopologyPageState extends State<TopologyPage> {
         )
         .toList();
 
-    final visibleNodes = activeDevices;
+    // Keep the current network as the graph root so active-device
+    // relationships remain visible. Historical device nodes are excluded.
+    final networkNodes = topology.nodes
+        .where((node) => node.type == 'network')
+        .take(1)
+        .toList();
+    final visibleNodes = [...networkNodes, ...activeDevices];
 
     final visibleNodeIds = visibleNodes.map((node) => node.id).toSet();
 
