@@ -26,8 +26,6 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
 
   String? _selectedInterface;
   String? _selectedNetworkId;
-  String? _lastDetectedCurrentNetworkId;
-  bool _hasLoadedOnce = false;
   String _statusFilter = 'all';
 
   bool _loading = true;
@@ -94,28 +92,20 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
 
       NetworkRecord? currentNetwork;
       if (candidate != null) {
-        currentNetwork = networks
-            .where((item) => item.connectedNow)
-            .where((item) => item.identityKey == candidate.identityKey)
-            .firstOrNull;
-        currentNetwork ??= networks
-            .where((item) => item.connectedNow)
-            .where((item) => item.cidr == candidate.cidr)
-            .firstOrNull;
-        currentNetwork ??= networks
-            .where((item) => item.connectedNow)
-            .firstOrNull;
+        final identityMatches = networks
+            .where((item) => item.connectedNow && item.identityKey == candidate.identityKey)
+            .toList();
+        if (identityMatches.length == 1) {
+          currentNetwork = identityMatches.single;
+        } else if (identityMatches.isEmpty) {
+          final cidrMatches = networks
+              .where((item) => item.connectedNow && item.cidr == candidate.cidr)
+              .toList();
+          if (cidrMatches.length == 1) currentNetwork = cidrMatches.single;
+        }
       }
 
-      var selectedNetworkId = _selectedNetworkId;
-      final selectedStillExists = networks.any(
-        (item) => item.id == selectedNetworkId,
-      );
-      final connectionChanged =
-          _hasLoadedOnce && currentNetwork?.id != _lastDetectedCurrentNetworkId;
-      if (!selectedStillExists || !_hasLoadedOnce || connectionChanged) {
-        selectedNetworkId = currentNetwork?.id;
-      }
+      final selectedNetworkId = currentNetwork?.id;
 
       final selectedRecord = networks
           .where((item) => item.id == selectedNetworkId)
@@ -130,8 +120,6 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
         _localNetworks = localNetworks;
         _selectedInterface = selected;
         _selectedNetworkId = selectedNetworkId;
-        _lastDetectedCurrentNetworkId = currentNetwork?.id;
-        _hasLoadedOnce = true;
         _devices = devices;
         _loading = false;
       });
@@ -241,13 +229,13 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
   Widget build(BuildContext context) {
     final candidate = _selectedNetwork;
     final selectedRecord = _selectedNetworkRecord;
-    final isHistorical = selectedRecord != null && !selectedRecord.connectedNow;
+    final isHistorical = false;
     final devices = _filteredDevices;
 
     return PageFrame(
       title: 'Network Discovery',
       subtitle:
-          'Automatically discover and monitor your local network. ${_networks.length} saved networks.',
+          'Discover and manage devices on the currently connected network.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -265,38 +253,6 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
             },
           ),
           SizedBox(height: 14),
-          _SavedNetworkSelector(
-            networks: _networks,
-            selectedNetworkId: _selectedNetworkId,
-            onChanged: (value) async {
-              setState(() {
-                _selectedNetworkId = value;
-                _statusFilter = 'all';
-                _lastScan = null;
-                _loading = true;
-              });
-              try {
-                final devices = value == null
-                    ? <DeviceRecord>[]
-                    : await _api.listDevices(networkId: value);
-                if (!mounted) return;
-                setState(() {
-                  _devices = devices;
-                  _loading = false;
-                });
-              } catch (error) {
-                if (!mounted) return;
-                setState(() {
-                  _error = error.toString();
-                  _loading = false;
-                });
-              }
-            },
-          ),
-          if (selectedRecord != null) ...[
-            SizedBox(height: 10),
-            _NetworkHistoryDetails(network: selectedRecord),
-          ],
           SizedBox(height: 14),
           Wrap(
             spacing: 10,
@@ -438,96 +394,6 @@ class _DeviceInventoryPageState extends State<DeviceInventoryPage> {
               fontSize: 11,
               height: 1.5,
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SavedNetworkSelector extends StatelessWidget {
-  final List<NetworkRecord> networks;
-  final String? selectedNetworkId;
-  final ValueChanged<String?> onChanged;
-
-  const _SavedNetworkSelector({
-    required this.networks,
-    required this.selectedNetworkId,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final selectedExists = networks.any((item) => item.id == selectedNetworkId);
-    return DropdownButtonFormField<String>(
-      initialValue: selectedExists ? selectedNetworkId : null,
-      isExpanded: true,
-      decoration: InputDecoration(
-        labelText: 'Current network or previous network history',
-        helperText: 'Choose a saved network to view its last scanned devices.',
-        filled: true,
-      ),
-      items: networks.map((network) {
-        final state = network.connectedNow ? 'CONNECTED' : 'LAST SCANNED';
-        final label =
-            '${network.name} · ${network.cidr ?? 'Subnet unknown'} · $state';
-        return DropdownMenuItem<String>(
-          value: network.id,
-          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-        );
-      }).toList(),
-      onChanged: onChanged,
-    );
-  }
-}
-
-class _NetworkHistoryDetails extends StatelessWidget {
-  final NetworkRecord network;
-
-  const _NetworkHistoryDetails({required this.network});
-
-  @override
-  Widget build(BuildContext context) {
-    final scannedAt =
-        network.lastScanAt?.toLocal().toString() ??
-        'No completed scan recorded';
-    final state = network.connectedNow
-        ? 'Connected now'
-        : 'Previous network · historical view';
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            state,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurface,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          SizedBox(height: 8),
-          _InfoLine(label: 'Last scan', value: scannedAt),
-          SizedBox(height: 6),
-          _InfoLine(
-            label: 'Scan interface',
-            value: network.lastScanInterface ?? 'Not recorded',
-          ),
-          SizedBox(height: 6),
-          _InfoLine(
-            label: 'Devices in last scan',
-            value: network.lastScanDeviceCount?.toString() ?? 'Not recorded',
-          ),
-          SizedBox(height: 6),
-          _InfoLine(
-            label: 'Scan status',
-            value: network.lastScanStatus ?? 'Not recorded',
           ),
         ],
       ),
