@@ -409,13 +409,6 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 }
 
-extension _FirstOrNull<T> on Iterable<T> {
-  T? get firstOrNull {
-    final iterator = this.iterator;
-    return iterator.moveNext() ? iterator.current : null;
-  }
-}
-
 class _MetricCard extends StatelessWidget {
   final String title;
   final String value;
